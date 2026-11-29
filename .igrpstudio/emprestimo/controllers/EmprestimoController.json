@@ -503,6 +503,51 @@
       ]
     },
     {
+      "actionName": "getSimulacaoRenegociacao",
+      "path": "{emprestimoId}/simular-renegociacao",
+      "method": "GET",
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "PlanoFinanceiroRow",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "list",
+                "module": "emprestimo"
+              }
+            }
+          }
+        }
+      },
+      "pathVariables": [
+        {
+          "name": "emprestimoId",
+          "type": "string",
+          "isRequired": true
+        }
+      ],
+      "requestParams": [
+        {
+          "type": "string",
+          "name": "tipoSituacao",
+          "isRequired": true
+        },
+        {
+          "type": "string",
+          "name": "valorReforco",
+          "isRequired": false
+        },
+        {
+          "type": "string",
+          "name": "numeroPrestacao",
+          "isRequired": false
+        }
+      ]
+    },
+    {
       "actionName": "savePedidosAdiantamento",
       "path": "/pedido-adiantamento",
       "method": "POST",

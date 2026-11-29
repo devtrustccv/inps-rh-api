@@ -302,51 +302,30 @@ public class EmprestimoHelper {
     List<PlanoFinanceiroRowDTO> newPlans = new ArrayList<>();
 
     switch (tipoSituacao) {
-      case REFORCO_AUMENTO_VALOR, REFORCO_CAPITAL -> {
-
-        var numeroPrestacoes = (newLoan.getNrPrestacao() - numberOfPaidPlans);
-
-        newLoan.setValorReforco(value);
-        newLoan.setValorDivida(newLoan.getValorDivida().add(value));
+      // Renegociação: saldo e nº de prestações do plano novo vêm do planoRenegociacao — o mesmo
+      // cálculo que a simulação do Pedido mostra antes de submeter.
+      case REFORCO_AUMENTO_VALOR, REFORCO_CAPITAL, REFORCO_AUMENTO_PRESTACAO,
+          ADIANTAMENTO_DIMINUICAO_PRESTACAO, AUMENTO_PRESTACAO, REDUCAO_PRESTACAO,
+          REFORCO_AUMENTO_VALOR_AUMENTO_PRESTACAO -> {
+        var novo = planoRenegociacao(tipoSituacao, newLoan.getValorDivida(), newLoan.getNrPrestacao(),
+            numberOfPaidPlans, value, newNumeroPrestacao);
+        if (novo == null) {
+          throw IgrpResponseStatusException.badRequest(
+              "Indique o valor do reforço ou o nº de prestações da renegociação.");
+        }
+        if (comReforco(tipoSituacao)) {
+          newLoan.setValorReforco(value);
+        }
+        if (porPrestacoes(tipoSituacao)) {
+          newLoan.setNrPrestacao(newNumeroPrestacao);
+        }
+        newLoan.setValorDivida(novo.saldo());
         emprestimoEntityRepository.save(newLoan);
 
         newPlans = FinancialPlanHelper.generateFinancialPlan(
-            newLoan.getValorDivida(),
+            novo.saldo(),
             newLoan.getJuro().divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP),
-            (int) numeroPrestacoes,
-            startDate,
-            firstNewPlanNumber
-        );
-      }
-      case REFORCO_AUMENTO_PRESTACAO, ADIANTAMENTO_DIMINUICAO_PRESTACAO,
-          AUMENTO_PRESTACAO, REDUCAO_PRESTACAO -> {
-        // Alterar o nº de prestações é a mesma operação matemática nos dois
-        // sentidos — generateFinancialPlan só amortiza o saldo em dívida
-        // atual sobre o novo prazo, sem assumir se é maior ou menor que o
-        // prazo anterior.
-
-        newLoan.setNrPrestacao(newNumeroPrestacao);
-        emprestimoEntityRepository.save(newLoan);
-
-        newPlans = FinancialPlanHelper.generateFinancialPlan(
-            newLoan.getValorDivida(),
-            newLoan.getJuro().divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP),
-            newNumeroPrestacao.intValue(),
-            startDate,
-            firstNewPlanNumber
-        );
-      }
-      case REFORCO_AUMENTO_VALOR_AUMENTO_PRESTACAO -> {
-
-        newLoan.setNrPrestacao(newNumeroPrestacao);
-        newLoan.setValorReforco(value);
-        newLoan.setValorDivida(newLoan.getValorDivida().subtract(value));
-        emprestimoEntityRepository.save(newLoan);
-
-        newPlans = FinancialPlanHelper.generateFinancialPlan(
-            newLoan.getValorDivida(),
-            newLoan.getJuro().divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP),
-            newNumeroPrestacao.intValue(),
+            novo.numeroPrestacoes(),
             startDate,
             firstNewPlanNumber
         );
@@ -429,6 +408,79 @@ public class EmprestimoHelper {
           .reduce(BigDecimal.ZERO, BigDecimal::add));
       emprestimoEntityRepository.save(newLoan);
     }
+  }
+
+  /** Saldo em dívida e nº de prestações do plano novo de uma Renegociação. */
+  public record PlanoRenegociacao(BigDecimal saldo, int numeroPrestacoes) {}
+
+  private static boolean comReforco(TipoSituacao tipo) {
+    return tipo == TipoSituacao.REFORCO_CAPITAL || tipo == TipoSituacao.REFORCO_AUMENTO_VALOR
+        || tipo == TipoSituacao.REFORCO_AUMENTO_VALOR_AUMENTO_PRESTACAO;
+  }
+
+  private static boolean porPrestacoes(TipoSituacao tipo) {
+    return tipo != TipoSituacao.REFORCO_CAPITAL && tipo != TipoSituacao.REFORCO_AUMENTO_VALOR;
+  }
+
+  /**
+   * Plano novo de uma Renegociação a partir do empréstimo em vigor: o Reforço soma o valor ao saldo
+   * e mantém as prestações em falta; o aumento/redução do nº de prestações reparte o mesmo saldo
+   * pelo novo prazo. null quando falta o valor ou o nº de prestações do tipo escolhido.
+   */
+  static PlanoRenegociacao planoRenegociacao(TipoSituacao tipo, BigDecimal valorDivida, Long nrPrestacao,
+      long pagas, BigDecimal valor, Long novoNumeroPrestacoes) {
+    if (valorDivida == null) return null;
+    return switch (tipo) {
+      case REFORCO_AUMENTO_VALOR, REFORCO_CAPITAL -> valor == null || nrPrestacao == null ? null
+          : new PlanoRenegociacao(valorDivida.add(valor), (int) (nrPrestacao - pagas));
+      case REFORCO_AUMENTO_PRESTACAO, ADIANTAMENTO_DIMINUICAO_PRESTACAO, AUMENTO_PRESTACAO, REDUCAO_PRESTACAO ->
+          novoNumeroPrestacoes == null ? null
+              : new PlanoRenegociacao(valorDivida, novoNumeroPrestacoes.intValue());
+      case REFORCO_AUMENTO_VALOR_AUMENTO_PRESTACAO -> valor == null || novoNumeroPrestacoes == null ? null
+          : new PlanoRenegociacao(valorDivida.subtract(valor), novoNumeroPrestacoes.intValue());
+      default -> null;
+    };
+  }
+
+  /**
+   * Plano que o Seguinte do Pedido de Renegociação vai gravar, sem gravar nada (o Pedido mostra-o
+   * enquanto se preenche): as prestações já pagas do empréstimo em vigor e as novas, com as mesmas
+   * contas do {@link #saveByTipoSituacao}.
+   */
+  public List<PlanoFinanceiroRowDTO> simularRenegociacao(EmprestimoEntity emVigor, TipoSituacao tipo,
+      BigDecimal valor, Long novoNumeroPrestacoes) {
+    var pagas = planoFinanceiroEntityRepository.findAllByEmprestimo(emVigor).stream()
+        .filter(p -> FinancialPlanHelper.FLG_PAGO.equals(p.getFlgPago()))
+        .sorted(java.util.Comparator.comparing(PlanoFinanceiroEntity::getNrOrdemPrestacao))
+        .toList();
+    // No Pedido o nº de prestações da versão é o pedido (se indicado), senão o do empréstimo em vigor.
+    var nrPrestacao = novoNumeroPrestacoes != null ? novoNumeroPrestacoes : emVigor.getNrPrestacao();
+    var novo = planoRenegociacao(tipo, emVigor.getValorDivida(), nrPrestacao, pagas.size(), valor,
+        novoNumeroPrestacoes);
+    if (novo == null || novo.numeroPrestacoes() <= 0 || emVigor.getJuro() == null) {
+      return List.of();
+    }
+    var dataInicio = dataInicioOriginal(emVigor);
+    var linhas = new ArrayList<PlanoFinanceiroRowDTO>();
+    pagas.forEach(p -> linhas.add(new PlanoFinanceiroRowDTO(
+        p.getNrOrdemPrestacao(), p.getEstado(), p.getFlgPago(), p.getDataPagamento(), p.getSaldoInicial(),
+        p.getValorPago() != null ? p.getValorPago()
+            : java.util.Objects.requireNonNullElse(p.getValorPrincipal(), BigDecimal.ZERO)
+                .add(java.util.Objects.requireNonNullElse(p.getValorJuros(), BigDecimal.ZERO)),
+        p.getValorPrincipal(), p.getValorJuros(), p.getSaldoFinal())));
+    // Prestação = principal + juros, como o plano gravado mostra no "Ver Plano" (getPlanoFinanceiro).
+    FinancialPlanHelper.generateFinancialPlan(
+            novo.saldo(),
+            emVigor.getJuro().divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP),
+            novo.numeroPrestacoes(),
+            dataInicio != null ? dataInicio.plusMonths(pagas.size()) : LocalDate.now(ZoneId.systemDefault()),
+            pagas.size() + 1L)
+        .forEach(r -> linhas.add(new PlanoFinanceiroRowDTO(
+            r.numero(), r.estado(), r.flagPago(), r.dataPagamento(), r.saldoInicial(),
+            java.util.Objects.requireNonNullElse(r.principal(), BigDecimal.ZERO)
+                .add(java.util.Objects.requireNonNullElse(r.juros(), BigDecimal.ZERO)),
+            r.principal(), r.juros(), r.saldoFinal())));
+    return linhas;
   }
 
   // Sem filtrar o estado: o plano do empréstimo anterior fica inativo logo no 1.º Seguinte do

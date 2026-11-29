@@ -262,16 +262,12 @@ public class ReforcoDividaService {
     // com Seguinte, e com Gravar o processo ficava parado na etapa com o parecer Retificação.
     if (request.getAction().equals(ProcessStepAction.NEXT) || request.getParecer() == ParecerProcesso.RETIFICACAO) {
       switch (request.getParecer()) {
-        // Só o Reforço de Capital segue para Contrato/Cabimento (há valor a pagar); aumento ou
-        // redução do nº de prestações termina aqui, com o plano novo já em vigor.
+        // Toda a Renegociação (reforço ou nº de prestações) segue para o Contrato, como o Pedido
+        // de Empréstimo (EM-020). É o Contrato que fecha: Cabimentado à espera do pagamento no
+        // reforço, Ativo na alteração do nº de prestações.
         case FAVORAVEL -> {
-          if (EmprestimoHelper.isRenegociacaoComPagamento(loan.getTipoSituacao())) {
-            order.setEtapa(EtapaEmprestimo.ELABORAR_CONTRATO_REFORCO.name());
-            loan.setEstado(StatusEmprestimo.AUTORIZADO.name());
-          } else {
-            order.setEtapa(EtapaEmprestimo.PAGAMENTO.name());
-            loan.setEstado(StatusEmprestimo.ATIVO.name());
-          }
+          order.setEtapa(EtapaEmprestimo.ELABORAR_CONTRATO_REFORCO.name());
+          loan.setEstado(StatusEmprestimo.AUTORIZADO.name());
         }
         // Não Autorizado termina a Renegociação (antes voltava à Análise RH); o empréstimo
         // anterior volta a ficar em vigor (ver o fim do método).
