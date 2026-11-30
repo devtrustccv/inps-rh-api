@@ -51,14 +51,16 @@ public interface GeografiaEntityRepository extends
       Pageable pageable
   );
 
-  // Apenas países com pelo menos um estabelecimento ativo associado
+  // Apenas países com pelo menos um estabelecimento ativo associado. Com :name (já com os % de
+  // "contém"), o país entra se o nome dele OU o de um dos seus estabelecimentos ativos corresponder.
   @Query("""
       SELECT e
       FROM GeografiaEntity e
-      WHERE e.nivelDetalhe = 1 AND (:paisId IS NULL OR e.id = :paisId) AND (:name IS NULL OR LOWER(e.nomeNorm) LIKE :name)
+      WHERE e.nivelDetalhe = 1 AND (:paisId IS NULL OR e.id = :paisId)
         AND EXISTS (
           SELECT 1 FROM EstabelecimentoEntity est
           WHERE est.pais.id = e.id AND est.estado = 'A'
+            AND (:name IS NULL OR LOWER(e.nomeNorm) LIKE :name OR LOWER(est.nome) LIKE :name)
         )
       """)
   Page<GeografiaEntity> findCountriesWithEstabelecimentos(
