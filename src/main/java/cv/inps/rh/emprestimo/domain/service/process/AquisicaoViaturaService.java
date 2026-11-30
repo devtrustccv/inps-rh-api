@@ -270,6 +270,7 @@ public class AquisicaoViaturaService {
     var loan = emprestimoEntityRepository.findByUuidOrThrow(uuid);
     EmprestimoHelper.validarEtapaAtual(loan, EtapaEmprestimo.ANALISE_FINANCEIRA_PEDIDO);
     EmprestimoHelper.exigirObservacao(request.getParecer(), request.getObservacao());
+    EmprestimoHelper.exigirCabimentacao(request.getCabimentacaoOrcamental());
     loan.setDescCabimentacaoOrcamental(request.getCabimentacaoOrcamental());
     loan.setDescTaxaEsforco(request.getAvaliacaoTaxaEsforco());
 
@@ -345,10 +346,10 @@ public class AquisicaoViaturaService {
         // Não Autorizado termina o processo (fica na Autorização, Não Autorizado e só de
         // consulta) — antes voltava à Análise RH.
         case DESFAVORAVEL -> loan.setEstado(StatusEmprestimo.NAO_AUTORIZADO.name());
-        case RETIFICACAO -> {
-          order.setEtapa(EtapaEmprestimo.ANALISE_FINANCEIRA_PEDIDO.name());
-          loan.setEstado(StatusEmprestimo.EM_CORRECAO.name());
-        }
+        // A Comissão escolhe para onde volta: Pedido, Análise RH ou Análise Financeira.
+        case RETIFICACAO -> order.setEtapa(EmprestimoHelper.retificarAutorizacao(
+            loan, request.getEtapaRetificacao(),
+            EtapaEmprestimo.ANALISE_RH_PEDIDO, EtapaEmprestimo.ANALISE_FINANCEIRA_PEDIDO).name());
       }
     }
 

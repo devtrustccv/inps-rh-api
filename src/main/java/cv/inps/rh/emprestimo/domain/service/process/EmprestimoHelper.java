@@ -174,7 +174,36 @@ public class EmprestimoHelper {
    * qual se cria uma versão nova. Um subprocesso cancelado/desistido não pode ser reaberto.
    */
   /** Subprocesso terminado sem ficar em vigor: cancelado, desistência ou não autorizado. */
-  /** Renegociação com valor a pagar: só estas passam por Contrato e Cabimento/Pagamento. */
+  /**
+   * Retificação na Autorização Comissão Executiva: a Comissão escolhe a etapa para onde o processo
+   * volta (Pedido, Análise RH ou Análise Financeira; por omissão a Análise Financeira). Devolve a
+   * etapa e acerta o estado: Pendente Colaborador no Pedido (EM-005), Em Correção nas análises.
+   */
+  public static EtapaEmprestimo retificarAutorizacao(EmprestimoEntity loan, String escolhida,
+      EtapaEmprestimo analiseRh, EtapaEmprestimo analiseFinanceira) {
+    var permitidas = java.util.List.of(EtapaEmprestimo.PEDIDO, analiseRh, analiseFinanceira);
+    var etapa = analiseFinanceira;
+    if (org.springframework.util.StringUtils.hasText(escolhida)) {
+      etapa = permitidas.stream()
+          .filter(e -> e.name().equals(escolhida))
+          .findFirst()
+          .orElseThrow(() -> IgrpResponseStatusException.badRequest(
+              "Etapa de retificação inválida: escolha Pedido, Análise RH ou Análise Financeira."));
+    }
+    loan.setEstado(etapa == EtapaEmprestimo.PEDIDO
+        ? StatusEmprestimo.PENDENTE_COLABORADOR.name()
+        : StatusEmprestimo.EM_CORRECAO.name());
+    return etapa;
+  }
+
+  /** Cabimentação Orçamental da Análise Financeira — só quando há valor a pagar (Viatura, Reforço). */
+  public static void exigirCabimentacao(String cabimentacaoOrcamental) {
+    if (!org.springframework.util.StringUtils.hasText(cabimentacaoOrcamental)) {
+      throw IgrpResponseStatusException.badRequest("A Cabimentação Orçamental é obrigatória.");
+    }
+  }
+
+  /** Renegociação com valor a pagar: só estas têm Cabimentação e Cabimento/Pagamento. */
   public static boolean isRenegociacaoComPagamento(String tipoSituacao) {
     return TipoSituacao.REFORCO_CAPITAL.name().equals(tipoSituacao)
         || TipoSituacao.REFORCO_AUMENTO_VALOR.name().equals(tipoSituacao)
