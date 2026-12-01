@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Ponto central de acesso ao perfil IAM ({@code t_iam_user_profile}) e de tradução de identidade.
@@ -122,6 +121,17 @@ public class IAMUserProfileService {
     if (!StringUtils.hasText(idDoNegocio)) return Optional.empty();
     return repository.findBySub(idDoNegocio)
         .or(() -> repository.findByUserIdOld(idDoNegocio));
+  }
+
+  /**
+   * Nome legível de UM utilizador a partir do id gravado no negócio (sub do JWT ou id legacy) — para
+   * campos "Executado por", "Registado por", etc. nos ecrãs de detalhe. Sem perfil, devolve o próprio
+   * valor (ex.: "anonymousUser"); null/vazio devolve-se tal como veio. Para listas usar resolverNomes.
+   */
+  @Transactional(readOnly = true)
+  public String resolverNome(String idDoNegocio) {
+    if (!StringUtils.hasText(idDoNegocio)) return idDoNegocio;
+    return resolverPerfil(idDoNegocio).map(p -> nomeDe(p, idDoNegocio)).orElse(idDoNegocio);
   }
 
   /**
@@ -347,7 +357,7 @@ public class IAMUserProfileService {
     }
 
     var entity = new IAMUserProfileEntity();
-    entity.setId(UUID.fromString(sub));
+    entity.setId(sub);
     entity.setSub(sub);
     entity.setUsername(username);
     entity.setEmail(email);

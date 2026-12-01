@@ -1,5 +1,6 @@
 package cv.inps.rh.missaoservico.application.services;
 
+import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.funcionario.infrastructure.mappers.DocumentoMapper;
 import cv.inps.rh.missaoservico.application.constants.TipoProcesso;
 import cv.inps.rh.missaoservico.application.dto.*;
@@ -47,6 +48,7 @@ public class MissaoProcessoServiceRead {
 
   private final MissaoProcessoSupport support;
   private final PercursoProcessoMissao percurso;
+  private final IAMUserProfileService iamUserProfileService;
   private final RequisicaoPdfService requisicaoPdfService;
   private final MissaoPrestadorEntityRepository missaoPrestadorRepository;
   private final MissaoRequisicaoEntityRepository missaoRequisicaoRepository;
@@ -92,7 +94,7 @@ public class MissaoProcessoServiceRead {
     prestadores.stream()
         .max(Comparator.comparing(MissaoPrestadorEntity::getId))
         .ifPresent(p -> {
-          response.setExecutadoPor(p.getLastModifiedBy() != null ? p.getLastModifiedBy() : p.getCreatedBy());
+          response.setExecutadoPor(iamUserProfileService.resolverNome(p.getLastModifiedBy() != null ? p.getLastModifiedBy() : p.getCreatedBy()));
           var data = p.getLastModifiedDate() != null ? p.getLastModifiedDate() : p.getCreatedDate();
           response.setDataExecucao(data != null ? data.toLocalDate() : null);
         });
@@ -162,7 +164,7 @@ public class MissaoProcessoServiceRead {
     requisicoes.stream()
         .max(Comparator.comparing(MissaoRequisicaoEntity::getId))
         .ifPresent(r -> {
-          response.setExecutadoPor(r.getLastModifiedBy() != null ? r.getLastModifiedBy() : r.getCreatedBy());
+          response.setExecutadoPor(iamUserProfileService.resolverNome(r.getLastModifiedBy() != null ? r.getLastModifiedBy() : r.getCreatedBy()));
           var data = r.getLastModifiedDate() != null ? r.getLastModifiedDate() : r.getCreatedDate();
           response.setDataExecucao(data != null ? data.toLocalDate() : null);
         });
@@ -353,7 +355,7 @@ public class MissaoProcessoServiceRead {
     linhas.stream()
         .max(Comparator.comparing(MissaoLogisticaEntity::getId))
         .ifPresent(l -> {
-          response.setExecutadoPor(l.getLastModifiedBy() != null ? l.getLastModifiedBy() : l.getCreatedBy());
+          response.setExecutadoPor(iamUserProfileService.resolverNome(l.getLastModifiedBy() != null ? l.getLastModifiedBy() : l.getCreatedBy()));
           var data = l.getLastModifiedDate() != null ? l.getLastModifiedDate() : l.getCreatedDate();
           response.setDataExecucao(data != null ? data.toLocalDate() : null);
         });
@@ -495,7 +497,7 @@ public class MissaoProcessoServiceRead {
       case "I" -> "Anulado (processo devolvido à logística)";
       default -> d.getEstado();
     });
-    dto.setExecutadoPor(d.getLastModifiedBy() != null ? d.getLastModifiedBy() : d.getCreatedBy());
+    dto.setExecutadoPor(iamUserProfileService.resolverNome(d.getLastModifiedBy() != null ? d.getLastModifiedBy() : d.getCreatedBy()));
     var data = d.getLastModifiedDate() != null ? d.getLastModifiedDate() : d.getCreatedDate();
     dto.setDataExecucao(data != null ? data.toLocalDate() : null);
     return dto;
@@ -573,7 +575,7 @@ public class MissaoProcessoServiceRead {
       response.setTotal(avaliacao.getTotal());
       response.setDesignacao(avaliacao.getDesignacao());
       response.setDesignacaoDesc(designacoes.get(avaliacao.getDesignacao()));
-      response.setExecutadoPor(avaliacao.getLastModifiedBy() != null ? avaliacao.getLastModifiedBy() : avaliacao.getCreatedBy());
+      response.setExecutadoPor(iamUserProfileService.resolverNome(avaliacao.getLastModifiedBy() != null ? avaliacao.getLastModifiedBy() : avaliacao.getCreatedBy()));
       var data = avaliacao.getLastModifiedDate() != null ? avaliacao.getLastModifiedDate() : avaliacao.getCreatedDate();
       response.setDataExecucao(data != null ? data.toLocalDate() : null);
     }
@@ -661,7 +663,7 @@ public class MissaoProcessoServiceRead {
         .max(Comparator.comparing(l -> l.getLastModifiedDate() != null ? l.getLastModifiedDate() : l.getCreatedDate(),
             Comparator.nullsFirst(Comparator.naturalOrder())))
         .ifPresent(l -> {
-          response.setExecutadoPor(l.getLastModifiedBy() != null ? l.getLastModifiedBy() : l.getCreatedBy());
+          response.setExecutadoPor(iamUserProfileService.resolverNome(l.getLastModifiedBy() != null ? l.getLastModifiedBy() : l.getCreatedBy()));
           var data = l.getLastModifiedDate() != null ? l.getLastModifiedDate() : l.getCreatedDate();
           response.setDataExecucao(data != null ? data.toLocalDate() : null);
         });

@@ -495,6 +495,37 @@ public class EmprestimoController {
 
   }
 
+   @GetMapping(
+   value = "{emprestimoId}/simular-renegociacao"
+  )
+  @Operation(
+    summary = "Simular plano da renegociacao",
+    description = "Plano que o Pedido de Renegociação vai gerar (prestações pagas + novas), sem gravar",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              array = @ArraySchema(schema = @Schema(implementation = PlanoFinanceiroRowDTO.class))
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<List<PlanoFinanceiroRowDTO>> getSimulacaoRenegociacao(
+       @PathVariable String emprestimoId
+    , @RequestParam(value = "tipoSituacao") String tipoSituacao
+    , @RequestParam(value = "valorReforco", required = false) String valorReforco
+    , @RequestParam(value = "numeroPrestacao", required = false) String numeroPrestacao)
+  {
+
+      final var query = new GetSimulacaoRenegociacaoQuery(emprestimoId, tipoSituacao, valorReforco, numeroPrestacao);
+
+      return queryBus.handle(query);
+
+  }
+
    @PostMapping(
    value = "/pedido-adiantamento"
   )

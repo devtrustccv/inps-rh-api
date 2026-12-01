@@ -122,7 +122,9 @@ public class LocalTrabalhoService extends ConfigurationProcess<LocalTrabalhoRequ
 
       if (StringUtils.hasText(workPlace)) {
         var normalizeText = ConfigurationUtils.normalizeAndSetToLowerCaseText(workPlace);
-        predicates.add(cb.like(cb.lower(root.get(ParamLocalTrabEntity_.nome)), "%" + normalizeText + "%"));
+        // O texto vem sem acentos e em minúsculas: compara com NOME_NORMALIZADO (sem acentos). Com
+        // NOME, "sao vicente" nunca apanhava "São Vicente". lower() porque há linhas em maiúsculas.
+        predicates.add(cb.like(cb.lower(root.get(ParamLocalTrabEntity_.nomeNormalizado)), "%" + normalizeText + "%"));
       }
 
       if (StringUtils.hasText(ups))

@@ -1,5 +1,6 @@
 package cv.inps.rh.shared.application.service;
 
+import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.funcionario.application.dto.ValidacaoDetalheDTO;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ValidacaoDetalheEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.ValidacaoDetalheEntityRepository;
@@ -25,6 +26,7 @@ public class ValidacaoDetalheReadService {
   private static final DateTimeFormatter DATA_HORA = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 
   private final ValidacaoDetalheEntityRepository validacaoDetalheEntityRepository;
+  private final IAMUserProfileService iamUserProfileService;
 
   /**
    * Regra da spec (linha 1612): VALIDACAO_ID = ID de RH_T_VALIDACAO. Aceita o uuid em vez do id
@@ -32,10 +34,18 @@ public class ValidacaoDetalheReadService {
    */
   @Transactional(readOnly = true)
   public List<ValidacaoDetalheDTO> listar(UUID validacaoUuid) {
-    return validacaoDetalheEntityRepository
-        .findByValidacaoId_UuidOrderByTabelaNameAscTabelaIdAscOrdemAscIdAsc(validacaoUuid)
-        .stream()
-        .map(this::toDto)
+    var linhas = validacaoDetalheEntityRepository
+        .findByValidacaoId_UuidOrderByTabelaNameAscTabelaIdAscOrdemAscIdAsc(validacaoUuid);
+    // "Alterado por": o createdBy é o sub do JWT (UUID) — mostra-se o nome do perfil, num só lote.
+    var nomes = iamUserProfileService.resolverNomes(
+        linhas.stream().map(ValidacaoDetalheEntity::getCreatedBy).toList());
+    return linhas.stream()
+        .map(e -> {
+          var dto = toDto(e);
+          if (dto.getAlteradoPor() != null)
+            dto.setAlteradoPor(nomes.getOrDefault(dto.getAlteradoPor(), dto.getAlteradoPor()));
+          return dto;
+        })
         .toList();
   }
 

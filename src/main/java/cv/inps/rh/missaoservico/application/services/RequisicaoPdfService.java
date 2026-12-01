@@ -1,5 +1,6 @@
 package cv.inps.rh.missaoservico.application.services;
 
+import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.missaoservico.application.constants.TipoProcesso;
 import cv.inps.rh.shared.infrastructure.persistence.entity.MissaoRequisicaoColabEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.MissaoRequisicaoEntity;
@@ -36,6 +37,7 @@ public class RequisicaoPdfService {
 
   private final PdfGenerator pdfGenerator;
   private final DadosInstituicaoEntityRepository dadosInstituicaoRepository;
+  private final IAMUserProfileService iamUserProfileService;
   private final MissaoRequisicaoColabEntityRepository missaoRequisicaoColabRepository;
 
   public byte[] gerar(MissaoRequisicaoEntity requisicao) {
@@ -84,7 +86,7 @@ public class RequisicaoPdfService {
     model.put("totalExtenso", r.getValorTotal() != null ? capitalizar(ValorPorExtenso.escudos(r.getValorTotal())) : "—");
     model.put("elaboradoPor", missao.getAutorizadoPor());
     // Spec: "Aprovado por — quem submeteu a etapa" (RH_T_MISSAO_REQUISICAO.USER_REGISTO_NAME)
-    model.put("aprovadoPor", r.getCreatedBy());
+    model.put("aprovadoPor", iamUserProfileService.resolverNome(r.getCreatedBy()));
     return model;
   }
 

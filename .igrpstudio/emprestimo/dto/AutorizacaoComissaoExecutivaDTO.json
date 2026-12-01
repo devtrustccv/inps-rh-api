@@ -54,6 +54,18 @@
       "isUrl": false,
       "primaryKey": false,
       "module": "emprestimo"
+    },
+    {
+      "name": "etapaRetificacao",
+      "objectType": "java",
+      "type": "string",
+      "required": false,
+      "before": false,
+      "after": false,
+      "positive": false,
+      "isEmail": false,
+      "isUrl": false,
+      "primaryKey": false
     }
   ],
   "id": "hx4vq9d17g"
