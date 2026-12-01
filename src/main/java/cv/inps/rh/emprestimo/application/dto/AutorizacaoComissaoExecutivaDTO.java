@@ -34,4 +34,8 @@ public class AutorizacaoComissaoExecutivaDTO  {
 
   private ProcessStepAction action ;
 
+  // Retificação: etapa para onde o processo volta (Pedido, Análise RH ou Análise Financeira);
+  // sem ela, volta à Análise Financeira.
+  private String etapaRetificacao ;
+
 }
