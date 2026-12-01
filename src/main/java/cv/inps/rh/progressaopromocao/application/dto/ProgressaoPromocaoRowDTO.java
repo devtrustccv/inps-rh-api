@@ -3,6 +3,7 @@
 
 package cv.inps.rh.progressaopromocao.application.dto;
 
+import java.math.BigDecimal;
 import cv.igrp.framework.stereotype.IgrpDTO;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -56,9 +57,13 @@ public class ProgressaoPromocaoRowDTO  {
   private String observacao ;
 
 
-  private Long avaliacaoMedia ;
+  private BigDecimal avaliacaoMedia ;
 
 
   private String historico ;
+
+
+  // FLG_ELEGIVEL (domínio SIM_NAO_NUMBER: 1 = Sim, 0 = Não).
+  private String elegivel ;
 
 }

@@ -116,7 +116,7 @@
     {
       "name": "avaliacaoMedia",
       "objectType": "java",
-      "type": "long",
+      "type": "decimal",
       "required": false,
       "before": false,
       "after": false,
@@ -127,6 +127,18 @@
     },
     {
       "name": "historico",
+      "objectType": "java",
+      "type": "string",
+      "required": false,
+      "before": false,
+      "after": false,
+      "positive": false,
+      "isEmail": false,
+      "isUrl": false,
+      "primaryKey": false
+    },
+    {
+      "name": "elegivel",
       "objectType": "java",
       "type": "string",
       "required": false,
