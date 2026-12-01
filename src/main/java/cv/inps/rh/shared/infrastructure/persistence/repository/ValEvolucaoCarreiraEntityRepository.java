@@ -43,7 +43,8 @@ public interface ValEvolucaoCarreiraEntityRepository extends JpaRepository<ValEv
           ep.paramCarrId.nome,
           e.observacao,
           e.avaliacaoMedia,
-          e.flgHistorico
+          e.flgHistorico,
+          e.flgElegivel
       )
       FROM ValEvolucaoCarreiraEntity e
       JOIN e.tiprel tr
