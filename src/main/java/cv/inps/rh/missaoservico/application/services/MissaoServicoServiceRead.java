@@ -1,5 +1,6 @@
 package cv.inps.rh.missaoservico.application.services;
 
+import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.shared.application.constants.EstadoNotificacao;
 import cv.inps.rh.funcionario.infrastructure.mappers.DocumentoMapper;
 import cv.inps.rh.missaoservico.application.constants.EtapaProcesso;
@@ -39,6 +40,7 @@ public class MissaoServicoServiceRead {
 
   private final MissaoServicoEntityRepository missaoServicoRepository;
   private final AuthenticatedUserHelper authenticatedUserHelper;
+  private final IAMUserProfileService iamUserProfileService;
   private final MissaoLogisticaEntityRepository missaoLogisticaRepository;
   private final DocumentoEntityRepository documentoRepository;
   private final DocumentoMapper documentoMapper;
@@ -130,9 +132,9 @@ public class MissaoServicoServiceRead {
 
     response.setDataRegisto(toLocalDate(missao.getCreatedDate()));
     response.setUserRegistoId(missao.getCreatedById());
-    response.setUserRegistoName(missao.getCreatedBy());
+    response.setUserRegistoName(iamUserProfileService.resolverNome(missao.getCreatedBy()));
     response.setUserAlteracaoId(missao.getLastModifiedById());
-    response.setUserAlteracaoName(missao.getLastModifiedBy());
+    response.setUserAlteracaoName(iamUserProfileService.resolverNome(missao.getLastModifiedBy()));
     response.setDataAlteracao(toLocalDate(missao.getLastModifiedDate()));
 
     return ResponseEntity.ok(response);
@@ -169,9 +171,9 @@ public class MissaoServicoServiceRead {
 
     response.setDataRegisto(toLocalDate(missao.getCreatedDate()));
     response.setUserRegistoId(missao.getCreatedById());
-    response.setUserRegistoName(missao.getCreatedBy());
+    response.setUserRegistoName(iamUserProfileService.resolverNome(missao.getCreatedBy()));
     response.setUserAlteracaoId(missao.getLastModifiedById());
-    response.setUserAlteracaoName(missao.getLastModifiedBy());
+    response.setUserAlteracaoName(iamUserProfileService.resolverNome(missao.getLastModifiedBy()));
     response.setDataAlteracao(toLocalDate(missao.getLastModifiedDate()));
 
     return ResponseEntity.ok(response);
