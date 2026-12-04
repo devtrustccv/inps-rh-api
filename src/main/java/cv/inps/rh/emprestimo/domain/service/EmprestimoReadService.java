@@ -1,6 +1,7 @@
 package cv.inps.rh.emprestimo.domain.service;
 
 import cv.inps.rh.shared.application.services.IAMUserProfileService;
+import cv.inps.rh.emprestimo.domain.service.constants.TipoSituacao;
 import cv.inps.rh.emprestimo.domain.service.process.EmprestimoHelper;
 import cv.inps.rh.emprestimo.application.constants.ParecerProcesso;
 import cv.inps.rh.emprestimo.application.dto.*;
@@ -72,6 +73,7 @@ public class EmprestimoReadService {
   private final EmprestimoDocumentService documentService;
   private final EmprestimoWriteService emprestimoWriteService;
   private final IAMUserProfileService iamUserProfileService;
+  private final EmprestimoHelper emprestimoHelper;
 
   public List<InformacaoEmprestimoRequestDTO> getAllConfiguracaoEmprestimo() {
     return paramEmprestimoEntityRepository.listAll();
@@ -499,6 +501,28 @@ public class EmprestimoReadService {
       Map.entry("REDUCAO_PRESTACAO", "Renegociação — redução da prestação"),
       Map.entry("REFORCO_CAPITAL", "Renegociação — reforço de capital")
   );
+
+  /**
+   * EM-020: plano que o Pedido de Renegociação vai gerar, para o mostrar enquanto se preenche. O
+   * {@code uuid} é o empréstimo em vigor (novo pedido) ou a própria Renegociação ainda no Pedido
+   * (corrigir / retificar) — o plano parte sempre do empréstimo em vigor.
+   */
+  public List<PlanoFinanceiroRowDTO> simularRenegociacao(String uuid, String tipoSituacao, String valorReforco,
+      String numeroPrestacao) {
+    var base = emprestimoEntityRepository.findByUuidOrThrow(uuid);
+    var emVigor = base.getEmprestimo() != null && !StatusEmprestimo.ATIVO.name().equals(base.getEstado())
+        ? base.getEmprestimo()
+        : base;
+    final TipoSituacao tipo;
+    try {
+      tipo = TipoSituacao.valueOf(tipoSituacao);
+    } catch (IllegalArgumentException | NullPointerException e) {
+      return List.of();
+    }
+    return emprestimoHelper.simularRenegociacao(emVigor, tipo,
+        StringUtils.hasText(valorReforco) ? new BigDecimal(valorReforco) : null,
+        StringUtils.hasText(numeroPrestacao) ? Long.valueOf(numeroPrestacao) : null);
+  }
 
   /**
    * Versões do empréstimo (inicial + subprocessos) para a lista expansível: todas as entradas do mesmo

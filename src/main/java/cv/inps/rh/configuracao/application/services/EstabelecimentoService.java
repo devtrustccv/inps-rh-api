@@ -108,9 +108,12 @@ public class EstabelecimentoService extends ConfigurationProcess<Estabelecimento
         ? Long.valueOf(filters.get("paisId"))
         : null;
 
+    // "Contém", sem acentos e em minúsculas. Ia sem os %, por isso só o nome exato do país batia
+    // ("cabo" não encontrava "Cabo Verde") e o nome do estabelecimento nem era pesquisado.
+    var termo = StringUtils.hasText(nome) ? ConfigurationUtils.normalizeAndSetToLowerCaseText(nome) : null;
     var paisPage = geografiaRepository.findCountriesWithEstabelecimentos(
         paisId,
-        StringUtils.hasText(nome) ? ConfigurationUtils.normalizeAndSetToLowerCaseText(nome) : null,
+        termo != null ? "%" + termo + "%" : null,
         pageable
     );
 
@@ -132,9 +135,14 @@ public class EstabelecimentoService extends ConfigurationProcess<Estabelecimento
         .stream()
         .map(row -> {
 
+          // O país entrou pelo nome de um estabelecimento (e não pelo seu): mostra só os que batem.
+          var paisCorresponde = termo == null
+              || ConfigurationUtils.normalizeAndSetToLowerCaseText(String.valueOf(row.getNome())).contains(termo);
           var data = estabelecimentos
               .getOrDefault(row.getId(), List.of())
               .stream()
+              .filter(estabelecimento -> paisCorresponde
+                  || ConfigurationUtils.normalizeAndSetToLowerCaseText(String.valueOf(estabelecimento.getLabel())).contains(termo))
               .map(estabelecimento ->
                   new EstabelecimentoGroupedDTO.EstabelecimentoData(
                       estabelecimento.getValueUuid(),

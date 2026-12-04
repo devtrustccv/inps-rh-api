@@ -22,8 +22,8 @@ import java.time.LocalDate;
 @IgrpDTO
 public class AnaliseFinanceiroRequestDTO  {
 
-  @NotBlank(message = "The field <cabimentacaoOrcamental> is required")
-
+  // Obrigatória na Aquisição de Viatura e no Reforço; a Renegociação por nº de prestações não tem
+  // valor a cabimentar (validado no serviço).
   private String cabimentacaoOrcamental ;
   @NotBlank(message = "The field <avaliacaoTaxaEsforco> is required")
 

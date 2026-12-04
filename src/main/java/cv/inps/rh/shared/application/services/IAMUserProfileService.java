@@ -124,6 +124,17 @@ public class IAMUserProfileService {
   }
 
   /**
+   * Nome legível de UM utilizador a partir do id gravado no negócio (sub do JWT ou id legacy) — para
+   * campos "Executado por", "Registado por", etc. nos ecrãs de detalhe. Sem perfil, devolve o próprio
+   * valor (ex.: "anonymousUser"); null/vazio devolve-se tal como veio. Para listas usar resolverNomes.
+   */
+  @Transactional(readOnly = true)
+  public String resolverNome(String idDoNegocio) {
+    if (!StringUtils.hasText(idDoNegocio)) return idDoNegocio;
+    return resolverPerfil(idDoNegocio).map(p -> nomeDe(p, idDoNegocio)).orElse(idDoNegocio);
+  }
+
+  /**
    * Versão em lote do {@link #resolverPerfil}: devolve um mapa {@code id do negócio -> perfil}, em
    * que a chave é exactamente o valor que veio na colecção. Ids sem correspondência ficam de fora.
    *

@@ -1,5 +1,6 @@
 package cv.inps.rh.progressaopromocao.domain.service;
 
+import cv.inps.rh.shared.application.services.AuthenticatedUserHelper;
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.igrp.platform.filemanager.StorageService;
 import cv.inps.rh.progressaopromocao.application.dto.AnexarOrdemServicoRequestDTO;
@@ -54,6 +55,7 @@ public class ProgressaoPromocaoWriteService {
   private final StorageService storageService;
   private final DataSource dataSource;
   private final ApplicationAuditorAware applicationAuditorAware;
+  private final AuthenticatedUserHelper authenticatedUserHelper;
 
   public void simular() {
 
@@ -70,7 +72,7 @@ public class ProgressaoPromocaoWriteService {
 
     call.execute(new MapSqlParameterSource()
         .addValue("P_DATA_REFERENCIA", Date.valueOf(LocalDate.now(ZoneId.systemDefault())))
-        .addValue("P_USER_ID", 0L)
+        .addValue("P_USER_ID", idUtilizadorAtual())
         .addValue("P_USER_NAME", applicationAuditorAware.getCurrentSubjectName())
         .addValue("P_ORIGEM", ORIGEM_MANUAL));
   }
@@ -113,12 +115,39 @@ public class ProgressaoPromocaoWriteService {
     valEvolucaoCarreiraEntityRepository.save(ev);
   }
 
+  /**
+   * P_USER_ID dos procedimentos (NUMBER). A aplicação identifica o utilizador pelo sub do JWT (UUID),
+   * que não é numérico; o único id numérico é o legacy do iGRP (perfil IAM, user_id_old). Sem ele, 0.
+   */
+  private long idUtilizadorAtual() {
+    return authenticatedUserHelper.getProfile()
+        .map(p -> p.getUserIdOld())
+        .filter(id -> id != null && !id.isBlank() && id.trim().chars().allMatch(Character::isDigit))
+        .map(id -> Long.parseLong(id.trim()))
+        .orElse(0L);
+  }
+
+  /**
+   * FLG_ELEGIVEL (VARCHAR2(3)) guarda o valor do domínio SIM_NAO_NUMBER: "1" = Sim, "0" = Não.
+   * Aceita também SIM/NAO/S/N/true/false (clientes antigos) e grava sempre "1" ou "0"; qualquer outro
+   * valor é recusado, para não ficar na coluna algo que a lista não sabe mostrar.
+   */
+  static String normalizarElegivel(String elegivel) {
+    var v = elegivel == null ? "" : elegivel.trim().toUpperCase(java.util.Locale.ROOT);
+    return switch (v) {
+      case "1", "SIM", "S", "TRUE" -> "1";
+      case "0", "NAO", "NÃO", "N", "FALSE" -> "0";
+      default -> throw IgrpResponseStatusException.badRequest(
+          "Elegível inválido: '" + elegivel + "'. Valores aceites: 1 (Sim) ou 0 (Não).");
+    };
+  }
+
   public void editarSimulacao(Long id, String elegivel, EstadoValidacao validacao, String observacao) {
 
     var row = simEvolucaoCarreiraEntityRepository.findByIdOrThrow(id);
-    row.setFlgElegivel(elegivel);
+    row.setFlgElegivel(normalizarElegivel(elegivel));
     row.setObsMotivoAlteracao(observacao);
-    simEvolucaoCarreiraEntityRepository.save(row);
+    simEvolucaoCarreiraEntityRepository.saveAndFlush(row);
 
     if (validacao == EstadoValidacao.SIM) {
       var obj = new ValEvolucaoCarreiraEntity();
@@ -129,6 +158,8 @@ public class ProgressaoPromocaoWriteService {
       obj.setDataReferente(row.getDataReferente());
       obj.setObservacao(row.getObservacao());
       obj.setTipo(row.getTipo());
+      obj.setAvaliacaoMedia(row.getAvaliacaoMedia());
+      obj.setFlgElegivel(row.getFlgElegivel());
       obj.setUuid(UuidCreator.getTimeOrderedEpoch().toString());
       obj.setEstado(Estado.A.name());
       obj.setObsMotivoAlteracao(observacao);
@@ -149,6 +180,8 @@ public class ProgressaoPromocaoWriteService {
       obj.setTiprel(row.getTiprel());
       obj.setObservacao(row.getObservacao());
       obj.setTipo(row.getTipo());
+      obj.setAvaliacaoMedia(row.getAvaliacaoMedia());
+      obj.setFlgElegivel(row.getFlgElegivel());
       obj.setEstado(Estado.A.name());
       obj.setUuid(UuidCreator.getTimeOrderedEpoch().toString());
       valEvolucaoCarreiraEntityRepository.save(obj);
@@ -174,7 +207,7 @@ public class ProgressaoPromocaoWriteService {
 
     call.execute(new MapSqlParameterSource()
         .addValue("P_VAL_EVOL_CARR_ID", id)
-        .addValue("P_USER_ID", 0L)
+        .addValue("P_USER_ID", idUtilizadorAtual())
         .addValue("P_USER_NAME", applicationAuditorAware.getCurrentSubjectName()));
   }
 

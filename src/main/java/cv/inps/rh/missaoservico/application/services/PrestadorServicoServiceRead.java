@@ -1,5 +1,6 @@
 package cv.inps.rh.missaoservico.application.services;
 
+import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.missaoservico.application.dto.PrestadorAvaliacaoResponseDTO;
 import cv.inps.rh.missaoservico.application.dto.PrestadorEmailResponseDTO;
 import cv.inps.rh.missaoservico.application.dto.PrestadorServicoResponseDTO;
@@ -36,6 +37,7 @@ public class PrestadorServicoServiceRead {
 
   private final ParamPrestadorEntityRepository paramPrestadorRepository;
   private final ParamPrestadorDetEntityRepository paramPrestadorDetRepository;
+  private final IAMUserProfileService iamUserProfileService;
   private final MissaoPrestadorAvalEntityRepository missaoPrestadorAvalRepository;
   private final MissaoProcessoSupport support;
 
@@ -132,9 +134,9 @@ public class PrestadorServicoServiceRead {
       return e;
     }).toList());
     dto.setDataRegisto(toLocalDate(p.getCreatedDate()));
-    dto.setUserRegistoName(p.getCreatedBy());
+    dto.setUserRegistoName(iamUserProfileService.resolverNome(p.getCreatedBy()));
     dto.setDataAlteracao(toLocalDate(p.getLastModifiedDate()));
-    dto.setUserAlteracaoName(p.getLastModifiedBy());
+    dto.setUserAlteracaoName(iamUserProfileService.resolverNome(p.getLastModifiedBy()));
     return dto;
   }
 

@@ -194,7 +194,14 @@ public class ReforcoDividaService {
     var loan = emprestimoEntityRepository.findByUuidOrThrow(uuid);
     EmprestimoHelper.validarEtapaAtual(loan, EtapaEmprestimo.ANALISE_FINANCEIRA_REFORCO);
     EmprestimoHelper.exigirObservacao(request.getParecer(), request.getObservacao());
-    loan.setDescCabimentacaoOrcamental(request.getCabimentacaoOrcamental());
+    // Só o Reforço (valor novo a pagar) tem Cabimentação Orçamental; a alteração do nº de
+    // prestações não gera cabimento.
+    if (EmprestimoHelper.isRenegociacaoComPagamento(loan.getTipoSituacao())) {
+      EmprestimoHelper.exigirCabimentacao(request.getCabimentacaoOrcamental());
+      loan.setDescCabimentacaoOrcamental(request.getCabimentacaoOrcamental());
+    } else {
+      loan.setDescCabimentacaoOrcamental(null);
+    }
     loan.setDescTaxaEsforco(request.getAvaliacaoTaxaEsforco());
     emprestimoEntityRepository.save(loan);
 
@@ -262,24 +269,20 @@ public class ReforcoDividaService {
     // com Seguinte, e com Gravar o processo ficava parado na etapa com o parecer Retificação.
     if (request.getAction().equals(ProcessStepAction.NEXT) || request.getParecer() == ParecerProcesso.RETIFICACAO) {
       switch (request.getParecer()) {
-        // Só o Reforço de Capital segue para Contrato/Cabimento (há valor a pagar); aumento ou
-        // redução do nº de prestações termina aqui, com o plano novo já em vigor.
+        // Toda a Renegociação (reforço ou nº de prestações) segue para o Contrato, como o Pedido
+        // de Empréstimo (EM-020). É o Contrato que fecha: Cabimentado à espera do pagamento no
+        // reforço, Ativo na alteração do nº de prestações.
         case FAVORAVEL -> {
-          if (EmprestimoHelper.isRenegociacaoComPagamento(loan.getTipoSituacao())) {
-            order.setEtapa(EtapaEmprestimo.ELABORAR_CONTRATO_REFORCO.name());
-            loan.setEstado(StatusEmprestimo.AUTORIZADO.name());
-          } else {
-            order.setEtapa(EtapaEmprestimo.PAGAMENTO.name());
-            loan.setEstado(StatusEmprestimo.ATIVO.name());
-          }
+          order.setEtapa(EtapaEmprestimo.ELABORAR_CONTRATO_REFORCO.name());
+          loan.setEstado(StatusEmprestimo.AUTORIZADO.name());
         }
         // Não Autorizado termina a Renegociação (antes voltava à Análise RH); o empréstimo
         // anterior volta a ficar em vigor (ver o fim do método).
         case DESFAVORAVEL -> loan.setEstado(StatusEmprestimo.NAO_AUTORIZADO.name());
-        case RETIFICACAO -> {
-          order.setEtapa(EtapaEmprestimo.ANALISE_FINANCEIRA_REFORCO.name());
-          loan.setEstado(StatusEmprestimo.EM_CORRECAO.name());
-        }
+        // A Comissão escolhe para onde volta: Pedido, Análise RH ou Análise Financeira.
+        case RETIFICACAO -> order.setEtapa(EmprestimoHelper.retificarAutorizacao(
+            loan, request.getEtapaRetificacao(),
+            EtapaEmprestimo.ANALISE_RH_REFORCO, EtapaEmprestimo.ANALISE_FINANCEIRA_REFORCO).name());
       }
     }
 

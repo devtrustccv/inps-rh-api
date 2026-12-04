@@ -1,5 +1,6 @@
 package cv.inps.rh.shared.infrastructure.persistence.entity;
 
+import java.math.BigDecimal;
 import cv.inps.rh.shared.config.AuditEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
@@ -72,7 +73,7 @@ public class ValEvolucaoCarreiraEntity extends AuditEntity {
   private String flgHistorico;
 
   @Column(name = "AVALIACAO_MEDIA")
-  private Long avaliacaoMedia;
+  private BigDecimal avaliacaoMedia; // NUMBER sem escala: a média tem decimais (72,50)
 
   @Column(name = "FILE_ID")
   private String fileId;
@@ -83,5 +84,9 @@ public class ValEvolucaoCarreiraEntity extends AuditEntity {
 
   @Column(name = "ORDEM_SERVICO_ID")
   private Long ordemServicoId;
+
+  /** Domínio SIM_NAO_NUMBER (1 = Sim, 0 = Não), copiado da simulação ao validar. */
+  @Column(name = "FLG_ELEGIVEL", length = 3)
+  private String flgElegivel;
 
 }
