@@ -110,4 +110,34 @@ public class RelacaoLaboralDTO  {
 
   private String flgSalario ;
 
+
+  private String tiprelUuid ;
+
+
+  private String estado ;
+
+
+  private Long vinculoId ;
+
+
+  private Integer flgCargo ;
+
+
+  private Integer temCarreira ;
+
+
+  private String tipoRelacaoLaboral ;
+
+
+  private String moeda ;
+
+
+  private LocalDate dataInicio ;
+
+
+  private LocalDate dataFim ;
+
+
+  private String observacaoRelacao ;
+
 }

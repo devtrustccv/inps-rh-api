@@ -128,8 +128,24 @@ public class HistoricoLaboralReadService {
       dto.setTiprelUuid(r.getTiprelUuid());
       // PROCESSAMENTO da vista: >0 => já processado em folha (edição bloqueada no frontend)
       dto.setProcessamento(r.getProcessamento() != null && r.getProcessamento() > 0);
+      dto.setEstado("A");
       return dto;
-    }).toList();
+    }).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+
+    // Gestão Laboral pendente (P) ou em correção (C): ainda não é o atual, mas tem de aparecer para
+    // se ver/corrigir. Vai no topo.
+    UUID funUuid = null;
+    try {
+      funUuid = query.getFuncionarioId() != null ? UUID.fromString(query.getFuncionarioId()) : null;
+    } catch (IllegalArgumentException ignored) {
+      // identificador inválido: a vista já devolveu vazio
+    }
+    if (funUuid != null) {
+      var pendentes = tiposRelacionamentoEntityRepository.findByFunId_UuidAndReferenteAndEstadoInOrderByIdDesc(
+          funUuid, "GESTAO_LABORAL", List.of(Estado.P, Estado.C));
+      for (int i = pendentes.size() - 1; i >= 0; i--)
+        data.addFirst(resumoPendente(pendentes.get(i), tipoSalarioDominio));
+    }
 
     var wrapper = new WrapperRelacaoLaboralSumaryDTO();
     wrapper.setContent(data);
@@ -150,21 +166,55 @@ public class HistoricoLaboralReadService {
     if (entity == null) {
       throw IgrpResponseStatusException.notFound("Histórico Laboral não encontrado");
     }
+    return toDto(entity);
+  }
 
+
+  public RelacaoLaboralDTO getRelacaoLaboralByFunId(GetRelacaoLaboralByFunIdQuery query) {
+    var idFunc = IdentificadorUnico.from(query.getIdFuncionario()).valor();
+    var funcionario = funcionarioEntityRepository.findByUuidOrThrow(idFunc);
+    return toDto(funcionarioRules.getTipoRelacionamentoAtual(funcionario.getUuid()));
+  }
+
+  /**
+   * Detalhe de um tiprel: ids do enquadramento (mobilidade, carreira/escalão/cargo, situação), as
+   * flags do vínculo (o ecrã aplica as regras do contrato) e os dados próprios do registo
+   * (tipo de relação laboral, datas, observação, moeda, estado).
+   */
+  private RelacaoLaboralDTO toDto(TiposRelacionamentoEntity entity) {
     var dto = new RelacaoLaboralDTO();
+    dto.setTiprelUuid(entity.getUuid() != null ? entity.getUuid().toString() : null);
+    dto.setEstado(entity.getEstado() != null ? entity.getEstado().name() : null);
+    dto.setTipoRelacaoLaboral(entity.getTipoSituacao());
+    dto.setDataInicio(entity.getDataInicio());
+    dto.setDataFim(entity.getDataFim());
+    dto.setObservacaoRelacao(entity.getObs());
+    dto.setMoeda(entity.getMoeda());
 
     var contrato = entity.getContrVinculoId();
     if (contrato != null) {
       dto.setContrato(contrato.getTpContratoId() != null ? contrato.getTpContratoId().getNome()
           : null);
-      dto.setVinculo(contrato.getVinculoId() != null ? contrato.getVinculoId().getNome() : null);
+      var vinculo = contrato.getVinculoId();
+      dto.setVinculo(vinculo != null ? vinculo.getNome() : null);
+      // Flags do vínculo — o ecrã usa-as para bloquear carreira/escalão/cargo/salário (regras do
+      // registo de contrato); o backend valida o mesmo.
+      if (vinculo != null) {
+        dto.setVinculoId(vinculo.getId());
+        dto.setFlgCarreira(vinculo.getFlgCarreira());
+        dto.setFlgSalario(vinculo.getFlgSalario());
+        dto.setFlgCargo(vinculo.getFlgContrato());
+      }
     }
 
     dto.setSalario(entity.getSalario() != null
         ? entity.getSalario()
         : (entity.getCarreiraId() != null ? entity.getCarreiraId().getSalario() : null));
 
-    dto.setSituacaoAtual(entity.getEstActAdm() + "");
+    // Pendente/em correção ainda não é o atual: a "Situação Atual" pedida está no FLG_PROCESSA.
+    var porValidar = entity.getEstado() == Estado.P || entity.getEstado() == Estado.C;
+    dto.setSituacaoAtual((porValidar ? entity.getFlgProcessa() : entity.getEstActAdm()) + "");
+    dto.setTemCarreira(entity.getCarreiraId() != null ? 1 : 0);
 
     var mob = entity.getMobId();
     if (mob != null) {
@@ -178,24 +228,21 @@ public class HistoricoLaboralReadService {
       dto.setIlha(mob.getLocalTrabId() != null && mob.getLocalTrabId().getIlhaId() != null ? mob.getLocalTrabId().getIlhaId().getNome() : null);
     }
 
-
-
     var car = entity.getCarreiraId();
     if (car != null) {
       dto.setTipoAlteracaoCarreira(car.getTipoSituacao());
       dto.setDataInicioCarreira(car.getDataInicio());
       dto.setDataFimCarreira(car.getDataFim());
+      if (car.getCarrPccsId() != null) dto.setCarreira(car.getCarrPccsId().getId());
+      if (car.getCategoriaId() != null) dto.setCategoria(car.getCategoriaId().getId());
     }
-    var carrPcc = entity.getCarreiraId()!= null ? entity.getCarreiraId().getCarrPccsId() : null;
-    if (carrPcc != null)
-      dto.setCarreira(carrPcc.getId());
-    var cat =entity.getCarreiraId()!= null ?  entity.getCarreiraId().getCategoriaId() : null;
-    if (cat != null)
-      dto.setCategoria(cat.getId());
     // PCCS sem carreira: escalão está directamente no tiprel (ESCALAO_ID), não na carreira.
-    var esc = entity.getCarreiraId()!= null ? entity.getCarreiraId().getEscalaoId() : entity.getEscalaoId();
-    if (esc != null)
+    var esc = car != null ? car.getEscalaoId() : entity.getEscalaoId();
+    if (esc != null) {
       dto.setEscalao(esc.getId());
+      // Sem carreira, a "Carreira" do ecrã é só o filtro dos escalões: a do próprio escalão.
+      if (dto.getCarreira() == null && esc.getParamCarrId() != null) dto.setCarreira(esc.getParamCarrId().getId());
+    }
     var cargo = entity.getCargoId();
     if (cargo != null)
       dto.setCargo(cargo.getId());
@@ -204,8 +251,9 @@ public class HistoricoLaboralReadService {
     if (sit != null) {
       var paramSit = sit.getSituacaoLaboralId();
       dto.setSituacaoLaboral(paramSit != null ? paramSit.getId() : null);
+      // TIPO_SITUACAO guardava o motivo em texto nos registos antigos; nos da Gestão Laboral é o tipo.
       dto.setMotivo(sit.getMotivoSitLabId() != null ? String.valueOf(sit.getMotivoSitLabId().getId())
-          : sit.getTipoSituacao());
+          : ("SITUACAO_LABORAL".equals(sit.getTipoSituacao()) ? null : sit.getTipoSituacao()));
       dto.setDataInicioSituacao(sit.getDataInicio());
       dto.setDataFimSituacao(sit.getDataFim());
       dto.setObservacao(sit.getObs());
@@ -214,80 +262,57 @@ public class HistoricoLaboralReadService {
     return dto;
   }
 
-
-  public RelacaoLaboralDTO getRelacaoLaboralByFunId(GetRelacaoLaboralByFunIdQuery query) {
-    var idFunc = IdentificadorUnico.from(query.getIdFuncionario()).valor();
-    var funcionario = funcionarioEntityRepository.findByUuidOrThrow(idFunc);
-
-    var atual = funcionarioRules.getTipoRelacionamentoAtual(funcionario.getUuid());
-
-    var dto = new RelacaoLaboralDTO();
-
-    var contrato = atual.getContrVinculoId();
-
-    if (contrato != null) {
-      dto.setContrato(contrato.getTpContratoId() != null ? contrato.getTpContratoId().getNome()
-          : null);
-      dto.setVinculo(contrato.getVinculoId() != null ? contrato.getVinculoId().getNome() : null);
-      // Flags do vínculo ATUAL — o ecrã usa-as para bloquear "Novo" de carreira (sem carreira) e de
-      // remunerações/descontos (sem salário); o backend valida o mesmo (FuncionarioRules).
-      if (contrato.getVinculoId() != null) {
-        dto.setFlgCarreira(contrato.getVinculoId().getFlgCarreira());
-        dto.setFlgSalario(contrato.getVinculoId().getFlgSalario());
-      }
+  /** Linha da lista para um movimento da Gestão Laboral ainda por validar/corrigir (não vem da vista). */
+  private RelacaoLaboralSumaryDTO resumoPendente(TiposRelacionamentoEntity t, java.util.Map<String, String> tipoSalarioDominio) {
+    var dto = new RelacaoLaboralSumaryDTO();
+    dto.setEstado(t.getEstado() != null ? t.getEstado().name() : null);
+    dto.setSituacaoAtual(false);
+    dto.setTiprelId(t.getId());
+    dto.setTiprelUuid(t.getUuid() != null ? t.getUuid().toString() : null);
+    dto.setProcessamento(false);
+    var contrato = t.getContrVinculoId();
+    var vinculo = contrato != null ? contrato.getVinculoId() : null;
+    if (vinculo != null) {
+      dto.setVinculo(vinculo.getNome());
+      dto.setFlgSalario(vinculo.getFlgSalario());
+      dto.setFlgSalarioDesc(dominioService.traduzir(tipoSalarioDominio, vinculo.getFlgSalario()));
     }
-
-    dto.setSalario(atual.getSalario() != null
-        ? atual.getSalario()
-        : (atual.getCarreiraId() != null ? atual.getCarreiraId().getSalario() : null));
-
-    dto.setSituacaoAtual(atual.getEstActAdm() + "");
-
-    var mob = atual.getMobId();
+    if (contrato != null) dto.setDataInicioFimContrato(periodo(contrato.getDataInicio(), contrato.getDataFim()));
+    var mob = t.getMobId();
     if (mob != null) {
-      dto.setTipoMobilidade(mob.getTipoSituacao());
-      dto.setDirecao(mob.getInstidId() != null ? mob.getInstidId().getId() : null);
-      dto.setSecao(mob.getSecaoId() != null ? mob.getSecaoId().getId() : null);
-      dto.setDataInicioMobilidade(mob.getDataInicio());
-      dto.setDataFimMobilidade(mob.getDataFim());
-      dto.setLocalTrabalho(mob.getLocalTrabId() != null ? mob.getLocalTrabId().getId() : null);
-      dto.setPais(mob.getLocalTrabId() != null && mob.getLocalTrabId().getPaisId() != null ? mob.getLocalTrabId().getPaisId().getNome() : null);
-      dto.setIlha(mob.getLocalTrabId() != null && mob.getLocalTrabId().getIlhaId() != null ? mob.getLocalTrabId().getIlhaId().getNome() : null);
+      dto.setDirecao(mob.getInstidId() != null ? mob.getInstidId().getNome() : null);
+      dto.setSeccao(mob.getSecaoId() != null ? mob.getSecaoId().getNome() : null);
     }
-
-
-    var car = atual.getCarreiraId();
+    var car = t.getCarreiraId();
     if (car != null) {
-      dto.setTipoAlteracaoCarreira(car.getTipoSituacao());
-      dto.setDataInicioCarreira(car.getDataInicio());
-      dto.setDataFimCarreira(car.getDataFim());
+      dto.setCarreiraId(car.getId());
+      dto.setCarreiraUuid(car.getUuid() != null ? car.getUuid().toString() : null);
+      dto.setCarreira(car.getCarrPccsId() != null ? car.getCarrPccsId().getNome() : null);
+      dto.setDataInicioFimCarreira(periodo(car.getDataInicio(), car.getDataFim()));
     }
-    var carrPcc = atual.getCarreiraId()!= null ? atual.getCarreiraId().getCarrPccsId() : null;
-    if (carrPcc != null)
-      dto.setCarreira(carrPcc.getId());
-    var cat =atual.getCarreiraId()!= null ?  atual.getCarreiraId().getCategoriaId() : null;
-    if (cat != null)
-      dto.setCategoria(cat.getId());
-    // PCCS sem carreira: escalão está directamente no tiprel (ESCALAO_ID), não na carreira.
-    var esc = atual.getCarreiraId()!= null ? atual.getCarreiraId().getEscalaoId() : atual.getEscalaoId();
+    var esc = car != null ? car.getEscalaoId() : t.getEscalaoId();
+    // Como na vista RH_V_RELACAO_LABORAL: NIVEL_REFERENCIA || '/' || ESCALAO.
     if (esc != null)
-      dto.setEscalao(esc.getId());
-    var cargo = atual.getCargoId();
-    if (cargo != null)
-      dto.setCargo(cargo.getId());
-
-    var sit = atual.getSituacLaboralId();
-    if (sit != null) {
-      var paramSit = sit.getSituacaoLaboralId();
-      dto.setSituacaoLaboral(paramSit != null ? paramSit.getId() : null);
-      dto.setMotivo(sit.getMotivoSitLabId() != null ? String.valueOf(sit.getMotivoSitLabId().getId())
-          : sit.getTipoSituacao());
-      dto.setDataInicioSituacao(sit.getDataInicio());
-      dto.setDataFimSituacao(sit.getDataFim());
-      dto.setObservacao(sit.getObs());
-    }
-
+      dto.setEscalao((esc.getNivelReferencia() != null ? esc.getNivelReferencia().toString() : "") + "/"
+          + (esc.getEscalao() != null ? esc.getEscalao() : ""));
+    // Cargo da carreira ou, sem carreira, do próprio tiprel (como na vista).
+    var cargo = car != null && car.getCargoId() != null ? car.getCargoId() : t.getCargoId();
+    if (cargo != null) dto.setCargo(cargo.getNome());
+    var sit = t.getSituacLaboralId();
+    if (sit != null && sit.getSituacaoLaboralId() != null) dto.setSituacaoLaboral(sit.getSituacaoLaboralId().getNome());
     return dto;
+  }
+
+  // Formato da vista (DATE || ' / ' || DATE com o NLS_DATE_FORMAT por omissão DD-MON-RR), ex. "03-MAY-26".
+  private static final java.time.format.DateTimeFormatter DATA_VISTA =
+      java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yy", java.util.Locale.ENGLISH);
+
+  private static String periodo(java.time.LocalDate inicio, java.time.LocalDate fim) {
+    return dataVista(inicio) + " / " + dataVista(fim);
+  }
+
+  private static String dataVista(java.time.LocalDate data) {
+    return data != null ? data.format(DATA_VISTA).toUpperCase(java.util.Locale.ENGLISH) : "";
   }
 
   private static String parteCombo(String valor) {
