@@ -172,6 +172,7 @@ public class MissaoProcessoSupport {
     dto.setEstado(c.getEstado());
     var fun = c.getFunId();
     dto.setNumDocumento(StringUtils.hasText(c.getNumDocumento()) ? c.getNumDocumento() : fun != null ? fun.getNumDocumento() : null);
+    dto.setInstitId(c.getInstitId());
     dto.setFunId(fun != null ? fun.getId() : null);
     dto.setFunUuid(fun != null ? fun.getUuid() : null);
     dto.setNomeColaborador(fun != null ? fun.getNome() : null);

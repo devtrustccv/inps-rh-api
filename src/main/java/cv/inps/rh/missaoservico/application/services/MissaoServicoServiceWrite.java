@@ -65,6 +65,7 @@ public class MissaoServicoServiceWrite {
   private final MissaoPrestadorAvalEntityRepository missaoPrestadorAvalRepository;
   private final GeografiaEntityRepository geografiaRepository;
   private final FuncionarioEntityRepository funcionarioRepository;
+  private final cv.inps.rh.shared.infrastructure.persistence.repository.RhVRelacaoLaboralEntityRepository relacaoLaboralRepository;
   private final DocumentoEntityRepository documentoRepository;
   private final NotificacaoEntityRepository notificacaoRepository;
   private final DocumentoMapper documentoMapper;
@@ -519,6 +520,23 @@ public class MissaoServicoServiceWrite {
     return fun != null ? fun.getNumDocumento() : null;
   }
 
+  /**
+   * Direção do colaborador na missão (spec 4.1): a escolhida no ecrã ou, sem valor, a da relação
+   * laboral actual do funcionário.
+   */
+  private Long institOuDaRelacao(MissaoColaboradorRequestDTO dto, FuncionarioEntity fun) {
+    if (dto != null && dto.getInstitId() != null) {
+      return dto.getInstitId();
+    }
+    if (fun == null || fun.getUuid() == null) {
+      return null;
+    }
+    return relacaoLaboralRepository
+        .findFirstByFuncionarioUuidAndEstActAdm(fun.getUuid().toString(), 1L)
+        .map(r -> r.getDirecaoId())
+        .orElse(null);
+  }
+
   private int calcularNrDias(java.time.LocalDate inicio, java.time.LocalDate fim) {
     long diff = ChronoUnit.DAYS.between(inicio, fim);
     return (int) diff + 1;
@@ -553,6 +571,7 @@ public class MissaoServicoServiceWrite {
       e.setFunId(fun);
       e.setMissaoServId(missao);
       e.setNumDocumento(numDocumentoOuDoFuncionario(c, fun));
+      e.setInstitId(institOuDaRelacao(c, fun));
       result.add(e);
     }
 
@@ -588,6 +607,7 @@ public class MissaoServicoServiceWrite {
           e.setEstado(ESTADO_ATIVO);
           var fun = funcionarioRepository.findByUuidOrThrow(funUuid);
           e.setNumDocumento(numDocumentoOuDoFuncionario(dto, fun));
+          e.setInstitId(institOuDaRelacao(dto, fun));
           toSave.add(e);
         } else if (e != null) {
           e.setEstado(ESTADO_INATIVO);
@@ -604,6 +624,7 @@ public class MissaoServicoServiceWrite {
       e.setFunId(fun);
       e.setMissaoServId(missao);
       e.setNumDocumento(numDocumentoOuDoFuncionario(entry.getValue(), fun));
+      e.setInstitId(institOuDaRelacao(entry.getValue(), fun));
       toSave.add(e);
     }
 
