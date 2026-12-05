@@ -68,4 +68,7 @@ public class RelacaoLaboralSumaryDTO  {
 
   private boolean processamento ;
 
+
+  private String estado ;
+
 }

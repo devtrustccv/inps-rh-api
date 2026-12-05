@@ -4,10 +4,12 @@
 package cv.inps.rh.funcionario.application.dto;
 
 import cv.igrp.framework.stereotype.IgrpDTO;
+import cv.inps.rh.shared.application.constants.EstadoValidacao;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Data
@@ -35,5 +37,47 @@ public class RelacaoLaboralReqDTO  {
 
 
   private String tipoOrdemServico ;
+
+
+  private String tipoRelacaoLaboral ;
+
+
+  private Integer situacaoAtual ;
+
+
+  private Integer temCarreira ;
+
+
+  private Long direcao ;
+
+
+  private Long secao ;
+
+
+  private Long localTrabalho ;
+
+
+  private Long carreira ;
+
+
+  private Long escalao ;
+
+
+  private Long cargo ;
+
+
+  private BigDecimal salario ;
+
+
+  private String moeda ;
+
+
+  private LocalDate dataInicio ;
+
+
+  private LocalDate dataFim ;
+
+
+  private EstadoValidacao validar ;
 
 }

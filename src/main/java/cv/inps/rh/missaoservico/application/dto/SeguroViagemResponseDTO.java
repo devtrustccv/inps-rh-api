@@ -28,6 +28,8 @@ public class SeguroViagemResponseDTO  {
   private List<MissaoLogisticaDetResponseDTO> colaboradores;
   private BigDecimal valor;               // MissaoLogisticaEntity.valorTotal
   private AnexoRespDTO documento;
+  /** Spec 4.2: todas as faturas da linha (não eliminadas), pela ordem de registo. */
+  private List<AnexoRespDTO> documentos;
   private String estado;
 
 }

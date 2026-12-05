@@ -76,6 +76,10 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
    */
   Optional<TiposRelacionamentoEntity> findFirstByTiprelId_IdAndEstado(Long tiprelId, Estado estado);
 
+  /** Movimentos de um colaborador por referente e estados (ex.: Gestão Laboral pendente/em correção). */
+  List<TiposRelacionamentoEntity> findByFunId_UuidAndReferenteAndEstadoInOrderByIdDesc(
+      UUID funUuid, String referente, java.util.Collection<Estado> estados);
+
   @Query("""
       select t
       from TiposRelacionamentoEntity t

@@ -4,6 +4,7 @@ import cv.inps.rh.funcionario.infrastructure.mappers.DefPagamentoMapper;
 import cv.inps.rh.funcionario.infrastructure.mappers.DefinicaoRemuneracaoMapper;
 import cv.inps.rh.shared.application.constants.Estado;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ContratoEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.DefPagamentoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.FuncionarioEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.ParamVinculoMovimentoEntityRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import org.springframework.util.CollectionUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -84,8 +86,22 @@ public class ReconciliacaoMovimentoVinculoService {
     }
   }
 
-  private void reconciliarPagamentos(FuncionarioEntity funcionario, Long vinculoNovoId,
+  /**
+   * Só os PAG fixos do vínculo (INPS/IUR/valor líquido): cria os que o colaborador ainda não tem
+   * (activo/pendente) e devolve-os, para o chamador os associar ao tiprel certo. Não mexe no salário.
+   * Usado na Gestão Laboral, quando o colaborador passa a ter salário sem mudar de vínculo.
+   */
+  public List<DefPagamentoEntity> criarPagamentosFixosEmFalta(FuncionarioEntity funcionario, ContratoEntity contrato,
+                                                              LocalDate dataInicio, LocalDate dataFim, String obs) {
+    if (contrato == null || contrato.getVinculoId() == null) {
+      return List.of();
+    }
+    return reconciliarPagamentos(funcionario, contrato.getVinculoId().getId(), dataInicio, dataFim, obs);
+  }
+
+  private List<DefPagamentoEntity> reconciliarPagamentos(FuncionarioEntity funcionario, Long vinculoNovoId,
                                      LocalDate dataInicio, LocalDate dataFim, String obs) {
+    var criados = new ArrayList<DefPagamentoEntity>();
     var novosPagMovs = paramVinculoMovimentoEntityRepository.findByVinculoId_IdAndTipoAndEstado(vinculoNovoId, "PAG", Estado.A);
     Set<Long> novosPagTms = novosPagMovs.stream()
         .filter(m -> m.getTmId() != null).map(m -> m.getTmId().getId()).collect(Collectors.toSet());
@@ -106,12 +122,14 @@ public class ReconciliacaoMovimentoVinculoService {
         novo.setEstado(Estado.A); // reconciliar so corre em validacao positiva → fixo fica logo activo
         if (obs != null) novo.setObs(obs);
         funcionario.getDefinicoesPagamentos().add(novo);
+        criados.add(novo);
       }
     });
     // Melhoria 25: IUR/INPS/valor líquido de vínculo PCCS ficam bloqueados (só Data Fim/OBS editáveis).
     funcionario.getDefinicoesPagamentos().stream()
         .filter(p -> ativoOuPendente(p.getEstado()) && p.getTmId() != null && novosPagTms.contains(p.getTmId().getId()))
         .forEach(p -> movimentoBloqueioRules.marcar(p, vinculoNovoId));
+    return criados;
   }
 
   private boolean ativoOuPendente(Estado estado) {

@@ -8,8 +8,10 @@ import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.funcionario.application.commands.AlterarEscalaoCargoCommand;
 import cv.inps.rh.funcionario.application.commands.AtualizarRelacaoLaboralCommand;
+import cv.inps.rh.funcionario.application.commands.EditarSituacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.NovaRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarEscalaoCargoCommand;
+import cv.inps.rh.funcionario.application.commands.ValidarRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.dto.AlterarEscalaoCargoDTO;
 import cv.inps.rh.funcionario.application.dto.RelacaoLaboralDTO;
 import cv.inps.rh.funcionario.application.dto.RelacaoLaboralReqDTO;
@@ -141,6 +143,66 @@ public class HistoricoLaboralController {
   {
 
       final var command = new AtualizarRelacaoLaboralCommand(atualizarRelacaoLaboralRequest, idFuncionario, tiprelUuid);
+
+      return commandBus.send(command);
+
+  }
+
+   @PutMapping(
+   value = "{idFuncionario}/relacao-laboral/{tiprelUuid}/situacao"
+  )
+  @Operation(
+    summary = "Editar situacao laboral",
+    description = "Editar situacao laboral (so Data Fim e Observacao) de uma relacao laboral ja processada",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> editarSituacaoLaboral(@Valid @RequestBody RelacaoLaboralReqDTO editarSituacaoLaboralRequest
+    , @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "tiprelUuid") String tiprelUuid)
+  {
+
+      final var command = new EditarSituacaoLaboralCommand(editarSituacaoLaboralRequest, idFuncionario, tiprelUuid);
+
+      return commandBus.send(command);
+
+  }
+
+   @PutMapping(
+   value = "{idFuncionario}/relacao-laboral/{tiprelUuid}/validar"
+  )
+  @Operation(
+    summary = "Validar relacao laboral",
+    description = "Validar (SIM/NAO/CORRIGIR) uma relacao laboral pendente da Gestao Laboral",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> validarRelacaoLaboral(@Valid @RequestBody RelacaoLaboralReqDTO validarRelacaoLaboralRequest
+    , @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "tiprelUuid") String tiprelUuid)
+  {
+
+      final var command = new ValidarRelacaoLaboralCommand(validarRelacaoLaboralRequest, idFuncionario, tiprelUuid);
 
       return commandBus.send(command);
 

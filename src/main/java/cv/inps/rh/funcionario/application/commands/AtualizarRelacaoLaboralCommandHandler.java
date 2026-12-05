@@ -2,7 +2,7 @@ package cv.inps.rh.funcionario.application.commands;
 
 import cv.igrp.framework.core.domain.CommandHandler;
 import cv.igrp.framework.stereotype.IgrpCommandHandler;
-import cv.inps.rh.funcionario.application.service.historicolaboral.HistoricoLaboralWriteService;
+import cv.inps.rh.funcionario.application.service.historicolaboral.GestaoRelacaoLaboralService;
 import cv.inps.rh.shared.application.dto.SuccessResponseDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,10 +15,10 @@ public class AtualizarRelacaoLaboralCommandHandler
 
    private static final Logger LOGGER = LoggerFactory.getLogger(AtualizarRelacaoLaboralCommandHandler.class);
 
-   private final HistoricoLaboralWriteService historicoLaboralWriteService;
+   private final GestaoRelacaoLaboralService gestaoRelacaoLaboralService;
 
-   public AtualizarRelacaoLaboralCommandHandler(HistoricoLaboralWriteService historicoLaboralWriteService) {
-      this.historicoLaboralWriteService = historicoLaboralWriteService;
+   public AtualizarRelacaoLaboralCommandHandler(GestaoRelacaoLaboralService gestaoRelacaoLaboralService) {
+      this.gestaoRelacaoLaboralService = gestaoRelacaoLaboralService;
    }
 
    @IgrpCommandHandler
@@ -26,7 +26,7 @@ public class AtualizarRelacaoLaboralCommandHandler
 
       LOGGER.debug("AtualizarHistoricoLaboralCommand : {}", command);
 
-      var data = historicoLaboralWriteService.atualizar(command);
+      var data = gestaoRelacaoLaboralService.atualizar(command);
       return ResponseEntity.ok(data);
    }
 

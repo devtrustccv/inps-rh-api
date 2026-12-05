@@ -27,4 +27,7 @@ public class SeguroViagemRequestDTO  {
   private List<UUID> colaboradorIds;      // multiselect — obrigatório
   private BigDecimal valor;               // obrigatório
   private AnexoReqDTO anexo;  // upload PDF — opcional
+  // Spec 4.2: várias faturas por fornecedor. Quando vem (mesmo vazia) é a lista completa da
+  // linha e substitui o "anexo"; null = usa o "anexo" (compatibilidade).
+  private List<AnexoReqDTO> anexos;
 }

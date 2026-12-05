@@ -2,6 +2,7 @@ package cv.inps.rh.avaliacao.application.services;
 
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.inps.rh.avaliacao.application.commands.DefinicaoObjetivoCommand;
+import cv.inps.rh.avaliacao.application.commands.RegistarAvaliacaoFinalCommand;
 import cv.inps.rh.avaliacao.application.dto.DefinicaoObjectivoDTO;
 import cv.inps.rh.avaliacao.application.dto.PeriodoResumoDTO;
 import cv.inps.rh.avaliacao.application.dto.WrapperListaAvaliacaoDTO;
@@ -43,6 +44,9 @@ public class AvaliacaoService {
 
   /** Vínculo laboral "Efetivo" (RH_V_RELACAO_LABORAL.VINCULO_ID): só estes têm objectivos individuais. */
   private static final Long VINCULO_EFETIVO_ID = 1L;
+
+  /** Vínculo laboral "Contratado": só estes têm avaliação final directa (spec 2, sem objectivos). */
+  private static final Long VINCULO_CONTRATADO_ID = 7L;
 
   private final AvaliacaoEntityRepository avaliacaoRepository;
   private final AvaliacaoObjectivoEntityRepository objectivoRepository;
@@ -220,6 +224,74 @@ public class AvaliacaoService {
     }
     alertas.forEach(a -> resposta.getBody().getAlertas().add(a));
     return resposta;
+  }
+
+  /**
+   * "Novo Avaliação Desempenho" (spec 2.1): avaliação final directa de um colaborador contratado, sem
+   * objectivos nem períodos. Uma linha INDIVIDUAL por colaborador e ano (o corrente); direção, unidade,
+   * cargo e carreira vêm da relação laboral actual para a lista os mostrar. A nota tem de caber na escala
+   * de avaliação activa.
+   */
+  @Transactional
+  public ResponseEntity<SuccessResponseDTO> registarAvaliacaoFinal(RegistarAvaliacaoFinalCommand command) {
+    var dto = command.getRegistaravaliacaofinal();
+    var funcionario = funcionarioRepository.findByUuidOrThrow(dto.getFunUuid());
+
+    var relacao = relacaoLaboralRepository
+        .findFirstByFuncionarioUuidAndEstActAdm(dto.getFunUuid().toString(), 1L)
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest(
+            funcionario.getNome() + " não tem relação laboral activa."));
+    if (!VINCULO_CONTRATADO_ID.equals(relacao.getVinculoId())) {
+      throw IgrpResponseStatusException.badRequest(
+          "Só colaboradores com vínculo Contratado têm avaliação final directa. " + funcionario.getNome()
+              + " tem vínculo " + Objects.toString(relacao.getVinculoDesc(), "sem descrição") + ".");
+    }
+
+    var ano = java.time.LocalDate.now().getYear();
+    if (!avaliacaoRepository.findAllByFuncionario_IdAndAno(funcionario.getId(), ano).isEmpty()) {
+      throw IgrpResponseStatusException.badRequest(
+          "Já existe avaliação de " + funcionario.getNome() + " em " + ano + ".");
+    }
+
+    var nota = dto.getAvaliacaoFinal().setScale(2, java.math.RoundingMode.HALF_UP);
+    validarNaEscala(nota);
+
+    var avaliacao = new AvaliacaoEntity();
+    avaliacao.setUuid(UuidCreator.getTimeOrderedEpoch());
+    avaliacao.setFuncionario(funcionario);
+    avaliacao.setAno(ano);
+    avaliacao.setAbrangencia(AbrangenciaAvaliacao.INDIVIDUAL.name());
+    avaliacao.setEstado(ESTADO_ATIVO);
+    avaliacao.setAvaliacaoFinal(nota);
+    if (relacao.getDirecaoId() != null) avaliacao.setInstitId(instituicaoRepository.findById(relacao.getDirecaoId()).orElse(null));
+    if (relacao.getSeccaoId() != null) avaliacao.setSeccaoId(secaoRepository.findById(relacao.getSeccaoId()).orElse(null));
+    if (relacao.getCargoId() != null) avaliacao.setCargo(cargoRepository.findById(relacao.getCargoId()).orElse(null));
+    // O CARREIRA_ID da vista é o registo RH_T_CARREIRA do colaborador, não a carreira parametrizada.
+    var carreiraId = carreiraDoColaborador(dto.getFunUuid(), null);
+    if (carreiraId != null) avaliacao.setCarreira(carreiraRepository.findById(carreiraId).orElse(null));
+    avaliacaoRepository.save(avaliacao);
+
+    return sucesso(List.of(avaliacao.getUuid().toString()), "Avaliação final registada.");
+  }
+
+  /** A nota tem de estar entre o mínimo e o máximo da escala de avaliação activa (sem escala: não negativa). */
+  private void validarNaEscala(BigDecimal nota) {
+    var activas = escalaAvaliacaoRepository.findAll().stream()
+        .filter(e -> e != null && e.getEstado() == cv.inps.rh.shared.application.constants.Estado.A
+            && e.getQuantitativaDe() != null && e.getQuantitativaAte() != null)
+        .toList();
+    if (activas.isEmpty()) {
+      if (nota.signum() < 0)
+        throw IgrpResponseStatusException.badRequest("A Avaliação Final não pode ser negativa.");
+      return;
+    }
+    var min = activas.stream().map(ParamEscalaAvaliacaoEntity::getQuantitativaDe).min(Comparator.naturalOrder()).orElseThrow();
+    var max = activas.stream().map(ParamEscalaAvaliacaoEntity::getQuantitativaAte).max(Comparator.naturalOrder()).orElseThrow();
+    if (nota.compareTo(min) < 0 || nota.compareTo(max) > 0) {
+      throw IgrpResponseStatusException.badRequest("A Avaliação Final tem de estar entre "
+          + min.stripTrailingZeros().toPlainString() + " e " + max.stripTrailingZeros().toPlainString()
+          + " (escala de avaliação).");
+    }
   }
 
   /**
@@ -618,6 +690,10 @@ public class AvaliacaoService {
             ? AvaliacaoPeriodoService.aplicarPercentagem(d.getAvaliacaoFinal(), peso)
             : d.getAvaliacaoFinal();
         notaFinal = notaFinal == null ? contributo : notaFinal.add(contributo);
+      }
+      // Avaliação final directa (contratados, spec 2.1): não tem períodos, a nota está em RH_T_AVD.
+      if (notaFinal == null && ordenados.isEmpty()) {
+        notaFinal = list.stream().map(AvaliacaoEntity::getAvaliacaoFinal).filter(Objects::nonNull).findFirst().orElse(null);
       }
       notaFinal = AvaliacaoPeriodoService.escala2(notaFinal);
 

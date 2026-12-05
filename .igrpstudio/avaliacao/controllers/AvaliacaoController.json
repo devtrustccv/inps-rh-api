@@ -642,6 +642,40 @@
           "isRequired": true
         }
       ]
+    },
+    {
+      "actionName": "registarAvaliacaoFinal",
+      "path": "avaliacao-final",
+      "method": "POST",
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "RegistarAvaliacaoFinal",
+              "collectionType": "none",
+              "name": "data",
+              "objectType": "dto",
+              "module": "avaliacao"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "SuccessResponse",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "none",
+                "module": "shared"
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "id": "z90a939h7d-getListaDefinicaoObjectivos-getListaDefinicaoObjectivos-getListaDefinicaoObjectivos-initAvaliacao-getDefinicaoObjetivo-getAvaliacao"

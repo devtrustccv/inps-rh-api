@@ -24,4 +24,7 @@ public class MissaoColaboradorRequestDTO  {
   // Editável no ecrã. Se vier vazio, é preenchido com o nº de documento do funcionário.
   private String numeroDocumento;
 
+  // Direção (spec 4.1). Se vier vazia, é a direção da relação laboral actual do colaborador.
+  private Long institId;
+
 }
