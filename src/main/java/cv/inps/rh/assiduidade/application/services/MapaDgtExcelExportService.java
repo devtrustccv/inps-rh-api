@@ -71,7 +71,9 @@ public class MapaDgtExcelExportService {
         List<RhVMapaDgtEntity> dados = ilhaIds == null || ilhaIds.isEmpty()
             ? repository.findAllByOrderByLinhaAscNomeAsc()
             : repository.findByIlhaIdInOrderByLinhaAscNomeAsc(ilhaIds);
-        return gerarExcel(dados);
+        // Linha da vista com a chave (NUM_BENEFICIARIO_PS + DATA_INICIO) a null: o Hibernate devolve null
+        // e o export rebentava com NPE (500). Fica de fora até a vista ter uma chave sempre preenchida.
+        return gerarExcel(dados.stream().filter(java.util.Objects::nonNull).toList());
     }
 
     static byte[] gerarExcel(List<RhVMapaDgtEntity> dados) {

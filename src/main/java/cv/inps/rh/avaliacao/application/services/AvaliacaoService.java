@@ -261,7 +261,8 @@ public class AvaliacaoService {
     avaliacao.setFuncionario(funcionario);
     avaliacao.setAno(ano);
     avaliacao.setAbrangencia(AbrangenciaAvaliacao.INDIVIDUAL.name());
-    avaliacao.setEstado(ESTADO_ATIVO);
+    // Nota final directa: a avaliação nasce concluída (C), como a do processo quando todos os períodos têm nota.
+    avaliacao.setEstado("C");
     avaliacao.setAvaliacaoFinal(nota);
     if (relacao.getDirecaoId() != null) avaliacao.setInstitId(instituicaoRepository.findById(relacao.getDirecaoId()).orElse(null));
     if (relacao.getSeccaoId() != null) avaliacao.setSeccaoId(secaoRepository.findById(relacao.getSeccaoId()).orElse(null));

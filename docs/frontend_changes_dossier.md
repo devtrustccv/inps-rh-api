@@ -312,3 +312,17 @@ obrigatória quando o Estado é "Cessado".
   "A nova Direção não tem Unidades; não indique a Unidade.".
 
 O ecrã não muda: com uma Direção sem unidades a lista "Unidade (Depois)" vem vazia e basta deixá-la em branco.
+
+## 15. Gestão Laboral — Melhorias de Dezembro (1.1 / 1.2), revisão de 07/12/2026
+
+Base: `/api/v1/funcionarios/{idFuncionario}/relacao-laboral`.
+
+| Mudança | Ação front |
+|---|---|
+| 🔴 **Editar um registo já validado passa por validação** (spec: "esse registo deve passar para validação"). `PUT .../relacao-laboral/{tiprelUuid}` sobre a relação **atual** (estado `A`, sem processamento) já não altera o registo: cria um **pedido de alteração pendente** (novo tiprel `P`, validação `GESTAO_LABORAL` com `tipoAccao = UPDATE`). A resposta traz em `id` o **uuid do pedido** (não o do registo editado) e a mensagem *"Alteração da relação laboral registada para validação."*. Valida-se com o mesmo `PUT .../{uuidDoPedido}/validar`: `NAO` → o registo atual fica como estava; `SIM` → o pedido substitui-o (o editado passa a `I` e sai da lista); `CORRIGIR` + reenvio funcionam como num registo novo | Mostrar a mensagem da resposta. A lista passa a ter a linha do pedido com o badge "Pendente" (o registo atual continua lá até à validação) |
+| Editar um registo `A` que **não é o atual** → 400 *"Só a relação laboral atual pode ser editada…"*. Com outro registo/pedido por validar ou corrigir → 409 *"Existe uma relação laboral por validar ou por corrigir."* | Mostrar o `title` |
+| **Tem Carreira = Não** → o tiprel novo fica sem `CARREIRA_ID` (antes herdava a carreira do anterior) | — |
+| **Detalhe de alterações** (`GET api/v1/funcionarios/validacoes/{id}/detalhes`) passa a vir preenchido nas validações `GESTAO_LABORAL`: tiprel anterior → novo (escalão, cargo, salário, moeda, tipo, datas, obs) e, quando o registo criou linha própria, situação laboral, mobilidade e carreira | Nada a mudar: a grelha do validador já lê este endpoint |
+
+O detalhe também ficou certo nos reenvios de correção em geral (antes podia sair com os valores do 1.º envio e linhas
+"INICIAL" de salário/moeda vazias). Sem mudança de BD.

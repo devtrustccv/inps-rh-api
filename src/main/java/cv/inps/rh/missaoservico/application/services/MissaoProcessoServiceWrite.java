@@ -434,6 +434,7 @@ public class MissaoProcessoServiceWrite {
 
   /** Anexo único de um registo: com id actualiza, sem id cria e marca o anterior como eliminado. */
   private void sincronizarAnexo(String referenciaName, Long referenciaId, UUID referenciaUuid, AnexoReqDTO anexo) {
+    DocumentoMapper.anexoPreenchidoOuErro(anexo);
     sincronizarAnexos(referenciaName, referenciaId, referenciaUuid, List.of(anexo));
   }
 
@@ -454,6 +455,7 @@ public class MissaoProcessoServiceWrite {
 
   /** Acrescenta (sem id) ou actualiza (com id) um anexo, mantendo os restantes do registo. */
   private void acrescentarAnexo(String referenciaName, Long referenciaId, UUID referenciaUuid, AnexoReqDTO anexo) {
+    DocumentoMapper.anexoPreenchidoOuErro(anexo);
     var existentes = documentoRepository.findAllByReferenciaNameAndReferenciaUuid(referenciaName, referenciaUuid);
     var outros = anexo.getId() == null ? existentes
         : existentes.stream().filter(d -> !Objects.equals(d.getId(), anexo.getId())).toList();
@@ -941,6 +943,8 @@ public class MissaoProcessoServiceWrite {
       var anexos = entry.getKey().anexos();
       var log = entry.getValue();
       if (anexos != null) {
+        // Linha meio preenchida (ficheiro sem tipo) dá 400: descartada, as faturas existentes passavam a E.
+        DocumentoMapper.validarAnexos(anexos);
         sincronizarAnexos(TableName.RH_T_MISSAO_LOGISTICA.name(), log.getId(), log.getUuid(), anexos);
       }
     }

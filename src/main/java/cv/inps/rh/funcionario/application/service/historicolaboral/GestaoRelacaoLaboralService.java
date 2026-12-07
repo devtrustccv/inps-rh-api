@@ -1,5 +1,7 @@
 package cv.inps.rh.funcionario.application.service.historicolaboral;
 
+import cv.inps.rh.funcionario.application.service.detalhe.DossierCampos;
+import cv.inps.rh.shared.application.detalhe.DetalheAlteracoes;
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.inps.rh.funcionario.application.commands.AtualizarRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.NovaRelacaoLaboralCommand;
@@ -90,6 +92,9 @@ public class GestaoRelacaoLaboralService {
   private final OrdemServicoWriteService ordemServicoWriteService;
   private final MovimentoBloqueioRules movimentoBloqueioRules;
   private final EntityManager entityManager;
+  private final DossierCampos dossierCampos;
+  private final cv.inps.rh.funcionario.application.service.MobilidadeCampos mobilidadeCampos;
+  private final DetalheAlteracoes detalheAlteracoes;
 
   // ===================================================================================== REGISTAR
 
@@ -100,10 +105,7 @@ public class GestaoRelacaoLaboralService {
 
     if (Estado.I.equals(funcionario.getEstado()))
       throw IgrpResponseStatusException.badRequest("O colaborador está inativo: não é possível registar a relação laboral.");
-    if (funcionarioRules.temValidacaoPendente(funcionario.getUuid(), TipoAcao.INSERT, Referencia.GESTAO_LABORAL)
-        || funcionarioRules.temValidacaoPorCorrigir(funcionario.getUuid(), TipoAcao.INSERT, Referencia.GESTAO_LABORAL))
-      throw IgrpResponseStatusException.conflict("Existe uma relação laboral por validar ou por corrigir.");
-    funcionarioRules.garantirSemAcaoLaboralPendente(funcionario.getUuid(), Referencia.GESTAO_LABORAL);
+    garantirSemPendentes(funcionario);
 
     var atual = funcionarioRules.getTipoRelacionamentoAtual(funcionario.getUuid());
     var tipos = tipos(dto.getTipoRelacaoLaboral());
@@ -141,6 +143,7 @@ public class GestaoRelacaoLaboralService {
     validacao.setUuid(UuidCreator.getTimeOrderedEpoch());
     validacao.setFunId(funcionario);
     validacaoEntityRepository.save(validacao);
+    congelarDetalhe(validacao, novo);
 
     return new SuccessResponseDTO(true, novo.getUuid().toString(),
         "Relação laboral registada para validação.", List.of());
@@ -151,7 +154,8 @@ public class GestaoRelacaoLaboralService {
   /**
    * "Editar Relação Laboral" — só sem processamento salarial. O Tipo de Relação Laboral não muda: só
    * os campos desses tipos (e datas/observação/salário). Pendente (P) ou em correção (C): altera e
-   * (C) volta a validação. Já validado (A): altera no próprio registo, como antes.
+   * (C) volta a validação. Já validado (A): a alteração passa por validação (spec) — ver
+   * {@link #proporAlteracao}.
    */
   public SuccessResponseDTO atualizar(AtualizarRelacaoLaboralCommand command) {
     var dto = obrigatorio(command.getRelacaolaboral());
@@ -167,42 +171,124 @@ public class GestaoRelacaoLaboralService {
       throw IgrpResponseStatusException.badRequest(
           "Não é possível editar a relação laboral: já tem processamento salarial. Use \"Editar Situação Laboral\".");
 
+    if (rel.getEstado() == Estado.A)
+      return proporAlteracao(rel, dto, funcionario);
+
     var anterior = rel.getTiprelId();
     var tipos = tiposDoRegisto(rel);
     var dataInicioAntiga = rel.getDataInicio();
-    validarDatas(dto, anterior);
+    // Pedido de alteração: o "anterior" é o registo substituído; as datas contam a partir do anterior dele.
+    validarDatas(dto, eAlteracao(rel) && anterior != null ? anterior.getTiprelId() : anterior);
 
-    // Linhas novas nascem no estado do registo: pendentes se ainda vão a validação.
-    var estadoNovas = rel.getEstado() == Estado.A ? Estado.A : Estado.P;
+    var estadoNovas = Estado.P;
     var salarioNovo = editarTipos(rel, anterior, tipos, dto, funcionario, estadoNovas);
+    if (!temCarreira(dto)) rel.setCarreiraId(null);
 
     rel.setDataInicio(dto.getDataInicio());
     rel.setDataFim(dto.getDataFim());
     rel.setObs(ValidationUtil.trimToNull(dto.getObservacao()));
-    if (rel.getEstado() != Estado.A) rel.setFlgProcessa(situacaoAtual(dto));
+    rel.setFlgProcessa(situacaoAtual(dto));
     if (salarioNovo != null) {
       rel.setSalario(salarioNovo);
       rel.setMoeda(moeda(dto));
       editarVencimento(rel, funcionario, salarioNovo, dto, estadoNovas, dataInicioAntiga);
     }
 
-    // Registo já ativo: o anterior fechou em (início-1); se o início mudou, acompanha.
-    if (rel.getEstado() == Estado.A && anterior != null && dataInicioAntiga != null
-        && !Objects.equals(dataInicioAntiga, rel.getDataInicio())
-        && Objects.equals(anterior.getDataFim(), dataInicioAntiga.minusDays(1))) {
-      anterior.setDataFim(rel.getDataInicio().minusDays(1));
-      tiposRelacionamentoEntityRepository.save(anterior);
-    }
-
     String mensagem = "Relação laboral actualizada.";
+    ValidacaoEntity validacaoAberta = null;
     if (rel.getEstado() == Estado.C) {
-      var validacao = funcionarioRules.reabrirParaValidacao(rel.getUuid(), Referencia.GESTAO_LABORAL);
+      validacaoAberta = funcionarioRules.reabrirParaValidacao(rel.getUuid(), Referencia.GESTAO_LABORAL);
       rel.setEstado(Estado.P);
-      validacaoEntityRepository.save(validacao);
+      validacaoEntityRepository.save(validacaoAberta);
       mensagem = "Correção reenviada para validação.";
+    } else if (rel.getEstado() == Estado.P) {
+      validacaoAberta = validacaoDe(rel, Estado.P).orElse(null);
     }
     tiposRelacionamentoEntityRepository.save(rel);
+    if (validacaoAberta != null) congelarDetalhe(validacaoAberta, rel);
     return new SuccessResponseDTO(true, rel.getUuid().toString(), mensagem, List.of());
+  }
+
+  /**
+   * Editar um registo já validado (spec: "esse registo deve passar para validação"). O registo A não é
+   * tocado: cria-se um pendente com os dados editados, clonado dele e com TIPREL_ID a apontar para ele,
+   * e uma validação UPDATE. NAO: o pendente fica I e o A continua igual. SIM: o pendente substitui o A
+   * (que passa a I) — ver {@link #validar}. Só a relação laboral actual pode ser alterada assim: um
+   * registo do meio do histórico partia a cadeia de datas dos seguintes.
+   */
+  private SuccessResponseDTO proporAlteracao(TiposRelacionamentoEntity rel, RelacaoLaboralReqDTO dto,
+                                             FuncionarioEntity funcionario) {
+    var atual = funcionarioRules.getTipoRelacionamentoAtualOrNull(funcionario.getUuid());
+    if (atual == null || !Objects.equals(atual.getId(), rel.getId()))
+      throw IgrpResponseStatusException.badRequest(
+          "Só a relação laboral atual pode ser editada; para outra alteração use \"Novo Relação Laboral\".");
+    garantirSemPendentes(funcionario);
+
+    var tipos = tiposDoRegisto(rel);
+    validarDatas(dto, rel.getTiprelId());
+
+    var novo = dadosContratuaisMapper.clone(rel);
+    novo.setEstado(Estado.P);
+    novo.setEstActAdm(0);
+    novo.setTiprelId(rel);
+    novo.setFunId(funcionario);
+    novo.setUltProc(null);
+    novo.setReferente(REFERENTE);
+    novo.setTipoSituacao(rel.getTipoSituacao());
+    novo.setDataInicio(dto.getDataInicio());
+    novo.setDataFim(dto.getDataFim());
+    novo.setObs(ValidationUtil.trimToNull(dto.getObservacao()));
+    novo.setFlgProcessa(situacaoAtual(dto));
+
+    var salarioNovo = aplicarTipos(novo, rel, tipos, dto, funcionario, Estado.P);
+    novo = tiposRelacionamentoEntityRepository.save(novo);
+    if (salarioNovo != null)
+      criarVencimento(novo, funcionario, salarioNovo, dto, Estado.P);
+
+    var validacao = new ValidacaoEntity();
+    validacao.setTipoAccao(TipoAcao.UPDATE.name());
+    validacao.setReferenciaName(REFERENTE);
+    validacao.setReferenciaId(novo.getId());
+    validacao.setReferenciaUuid(novo.getUuid());
+    validacao.setTiprelId(novo);
+    validacao.setEstado(Estado.P);
+    validacao.setUuid(UuidCreator.getTimeOrderedEpoch());
+    validacao.setFunId(funcionario);
+    validacaoEntityRepository.save(validacao);
+    congelarDetalhe(validacao, novo);
+
+    return new SuccessResponseDTO(true, novo.getUuid().toString(),
+        "Alteração da relação laboral registada para validação.", List.of());
+  }
+
+  /** Um registo ou um pedido de alteração por validar/corrigir bloqueia outro. */
+  private void garantirSemPendentes(FuncionarioEntity funcionario) {
+    var uuid = funcionario.getUuid();
+    for (var acao : List.of(TipoAcao.INSERT, TipoAcao.UPDATE))
+      if (funcionarioRules.temValidacaoPendente(uuid, acao, Referencia.GESTAO_LABORAL)
+          || funcionarioRules.temValidacaoPorCorrigir(uuid, acao, Referencia.GESTAO_LABORAL))
+        throw IgrpResponseStatusException.conflict("Existe uma relação laboral por validar ou por corrigir.");
+    funcionarioRules.garantirSemAcaoLaboralPendente(uuid, Referencia.GESTAO_LABORAL);
+  }
+
+  private java.util.Optional<ValidacaoEntity> validacaoDe(TiposRelacionamentoEntity rel, Estado estado) {
+    return funcionarioRules.getValidacaoByReferenciaUuid(rel.getUuid(), estado, TipoAcao.INSERT, Referencia.GESTAO_LABORAL)
+        .or(() -> funcionarioRules.getValidacaoByReferenciaUuid(rel.getUuid(), estado, TipoAcao.UPDATE, Referencia.GESTAO_LABORAL));
+  }
+
+  /** O registo é um pedido de alteração de um registo já validado (e não um registo novo). */
+  private boolean eAlteracao(TiposRelacionamentoEntity rel) {
+    return validacaoDe(rel, Estado.P).or(() -> validacaoDe(rel, Estado.C))
+        .map(v -> TipoAcao.UPDATE.name().equals(v.getTipoAccao()))
+        .orElse(false);
+  }
+
+  /**
+   * Uma linha do registo substituído/anterior que comece já na nova data (ou depois) não tem véspera
+   * onde fechar: passa a I. As que começaram antes fecham na véspera.
+   */
+  private static boolean comecaEmOuDepois(LocalDate inicio, LocalDate dataEfetiva) {
+    return inicio != null && !inicio.isBefore(dataEfetiva);
   }
 
   // ===================================================================================== VALIDAR
@@ -230,9 +316,9 @@ public class GestaoRelacaoLaboralService {
 
     if (pendente.getEstado() != Estado.P)
       throw IgrpResponseStatusException.badRequest("Esta relação laboral não está pendente de validação.");
-    var validacao = funcionarioRules
-        .getValidacaoPendenteByReferenciaUuid(pendente.getUuid(), TipoAcao.INSERT, Referencia.GESTAO_LABORAL)
-        .orElse(null);
+    var validacao = validacaoDe(pendente, Estado.P).orElse(null);
+    // Pedido de alteração: o pendente substitui o registo de onde foi clonado (o TIPREL_ID dele).
+    boolean alteracao = validacao != null && TipoAcao.UPDATE.name().equals(validacao.getTipoAccao());
 
     var sit = pendente.getSituacLaboralId();
     var mob = pendente.getMobId();
@@ -263,8 +349,9 @@ public class GestaoRelacaoLaboralService {
         && Integer.valueOf(0).equals(sit.getSituacaoLaboralId().getFlgRemuneracao()))
       flg = 0;
 
-    var atual = funcionarioRules.getTipoRelacionamentoAtualOrNull(funcionario.getUuid());
-    boolean substitui = est == 1 && atual != null && !Objects.equals(atual.getId(), pendente.getId());
+    var atual = alteracao ? pendente.getTiprelId()
+        : funcionarioRules.getTipoRelacionamentoAtualOrNull(funcionario.getUuid());
+    boolean substitui = (alteracao || est == 1) && atual != null && !Objects.equals(atual.getId(), pendente.getId());
     var contrato = pendente.getContrVinculoId();
 
     if (substitui) {
@@ -276,7 +363,12 @@ public class GestaoRelacaoLaboralService {
         Long salarioTmId = salarioTmIdDoContrato(contrato);
         funcionarioRules.getRemuneracoesAssociadosAtivos(atual.getId()).stream()
             .filter(r -> salarioTmId != null && r.getTmId() != null && Objects.equals(r.getTmId().getId(), salarioTmId))
-            .forEach(r -> { r.setDataFim(fimAnterior); definicaoRemuneracaoEntityRepository.save(r); salariosFechados.add(r.getId()); });
+            .forEach(r -> {
+              if (comecaEmOuDepois(r.getDataInicio(), dataEfetiva)) r.setEstado(Estado.I);
+              else r.setDataFim(fimAnterior);
+              definicaoRemuneracaoEntityRepository.save(r);
+              salariosFechados.add(r.getId());
+            });
         // PAG fixos do vínculo (IUR/INPS/SALL) que o colaborador ainda não tenha.
         novosPag = reconciliacaoMovimentoVinculoService.criarPagamentosFixosEmFalta(
             funcionario, contrato, dataEfetiva, pendente.getDataFim(), REFERENTE);
@@ -287,7 +379,19 @@ public class GestaoRelacaoLaboralService {
 
       atual.setEstActAdm(0);
       atual.setFlgProcessa(0);
-      atual.setDataFim(fimAnterior);
+      if (alteracao) {
+        // Substituído: sai do histórico (I) e o pendente herda o lugar dele na cadeia.
+        atual.setEstado(Estado.I);
+        var antesDoSubstituido = atual.getTiprelId();
+        pendente.setTiprelId(antesDoSubstituido);
+        if (antesDoSubstituido != null && atual.getDataInicio() != null
+            && Objects.equals(antesDoSubstituido.getDataFim(), atual.getDataInicio().minusDays(1))) {
+          antesDoSubstituido.setDataFim(fimAnterior);
+          tiposRelacionamentoEntityRepository.save(antesDoSubstituido);
+        }
+      } else {
+        atual.setDataFim(fimAnterior);
+      }
       tiposRelacionamentoEntityRepository.save(atual);
 
       // Só uma carreira com o último vínculo: a anterior deixa de ser a atual/processada.
@@ -295,23 +399,29 @@ public class GestaoRelacaoLaboralService {
       if (carreiraAnterior != null && (carreira == null || !Objects.equals(carreiraAnterior.getId(), carreira.getId()))) {
         carreiraAnterior.setFlgProcessa(0);
         carreiraAnterior.setEstActAdm(0);
-        if (carreiraNova && terminaDepois(carreiraAnterior.getDataFim(), fimAnterior)) carreiraAnterior.setDataFim(fimAnterior);
+        if (carreiraNova && comecaEmOuDepois(carreiraAnterior.getDataInicio(), dataEfetiva)) carreiraAnterior.setEstado(Estado.I);
+        else if (carreiraNova && terminaDepois(carreiraAnterior.getDataFim(), fimAnterior)) carreiraAnterior.setDataFim(fimAnterior);
         carreiraEntityRepository.save(carreiraAnterior);
       }
       // Um só registo de mobilidade ativo (regra da mobilidade).
       if (mobNova) {
         for (var ativa : mobilidadeEntityRepository.findAllByFunIdAndEstado(funcionario, Estado.A)) {
           if (Objects.equals(ativa.getId(), mob.getId())) continue;
-          ativa.setDataFim(fimAnterior);
+          if (!comecaEmOuDepois(ativa.getDataInicio(), dataEfetiva)) ativa.setDataFim(fimAnterior);
           ativa.setEstado(Estado.I);
           mobilidadeEntityRepository.save(ativa);
         }
       }
       // A situação anterior termina na véspera da nova.
       var sitAnterior = atual.getSituacLaboralId();
-      if (sitNova && sitAnterior != null && !Objects.equals(sitAnterior.getId(), sit.getId()) && terminaDepois(sitAnterior.getDataFim(), fimAnterior)) {
-        sitAnterior.setDataFim(fimAnterior);
-        situacaoLaboralEntityRepository.save(sitAnterior);
+      if (sitNova && sitAnterior != null && !Objects.equals(sitAnterior.getId(), sit.getId())) {
+        if (alteracao && comecaEmOuDepois(sitAnterior.getDataInicio(), dataEfetiva)) {
+          sitAnterior.setEstado(Estado.I);
+          situacaoLaboralEntityRepository.save(sitAnterior);
+        } else if (terminaDepois(sitAnterior.getDataFim(), fimAnterior)) {
+          sitAnterior.setDataFim(fimAnterior);
+          situacaoLaboralEntityRepository.save(sitAnterior);
+        }
       }
     }
 
@@ -339,6 +449,38 @@ public class GestaoRelacaoLaboralService {
     }
     funcionarioEntityRepository.save(funcionario);
     return new SuccessResponseDTO(true, pendente.getUuid().toString(), "Relação laboral validada.", List.of());
+  }
+
+  // ============================================================================ DETALHE DE ALTERAÇÕES
+
+  /**
+   * Grelha "Detalhe de alterações" do validador: relação laboral anterior → pendente, como na
+   * alteração de escalão. O "antes" é o tiprel predecessor (linha estável), por isso não há captura
+   * prévia. Situação, mobilidade e carreira só entram quando o registo criou linha própria.
+   */
+  private void congelarDetalhe(ValidacaoEntity validacao, TiposRelacionamentoEntity rel) {
+    var anterior = rel.getTiprelId();
+    var tiprel = dossierCampos.escalao();
+    detalheAlteracoes.congelar(validacao, DossierCampos.T_TIPREL, tiprel,
+        detalheAlteracoes.capturar(tiprel, anterior), detalheAlteracoes.capturar(tiprel, rel));
+    var sitAntes = anterior != null ? anterior.getSituacLaboralId() : null;
+    if (rel.getSituacLaboralId() != null && rel.getSituacLaboralId() != sitAntes) {
+      var c = dossierCampos.situacaoLaboral();
+      detalheAlteracoes.congelar(validacao, DossierCampos.T_SITUACAO_LABORAL, c,
+          detalheAlteracoes.capturar(c, sitAntes), detalheAlteracoes.capturar(c, rel.getSituacLaboralId()));
+    }
+    var mobAntes = anterior != null ? anterior.getMobId() : null;
+    if (rel.getMobId() != null && rel.getMobId() != mobAntes) {
+      var c = mobilidadeCampos.get();
+      detalheAlteracoes.congelar(validacao, "RH_T_MOBILIDADE", c,
+          detalheAlteracoes.capturar(c, mobAntes), detalheAlteracoes.capturar(c, rel.getMobId()));
+    }
+    var carAntes = anterior != null ? anterior.getCarreiraId() : null;
+    if (rel.getCarreiraId() != null && rel.getCarreiraId() != carAntes) {
+      var c = dossierCampos.carreira();
+      detalheAlteracoes.congelar(validacao, DossierCampos.T_CARREIRA, c,
+          detalheAlteracoes.capturar(c, carAntes), detalheAlteracoes.capturar(c, rel.getCarreiraId()));
+    }
   }
 
   // ===================================================================================== TIPOS
@@ -373,6 +515,9 @@ public class GestaoRelacaoLaboralService {
       mobilidadeEntityRepository.save(mob);
       novo.setMobId(mob);
     }
+
+    // Spec: "Tem Carreira" = Não → CARREIRA_ID fica vazio (o clone herdava a carreira do anterior).
+    if (!temCarreira(dto)) novo.setCarreiraId(null);
 
     var tiposCarr = filtrar(tipos, TIPOS_CARREIRA);
     if (tiposCarr.isEmpty()) return null;
