@@ -425,6 +425,18 @@ public class GestaoRelacaoLaboralService {
       }
     }
 
+    // Spec: Situação Atual = SIM → qualquer carreira do colaborador com FLG_PROCESSA=1 e EST_ACT_ADM=1
+    // passa a 0 (só uma carreira com o último vínculo). Antes só se fechava a do registo anterior, e
+    // falhava quando o último vínculo não tinha carreira mas uma antiga continuava a 1.
+    if (est == 1) {
+      for (var outra : carreiraEntityRepository.findAllByContrVinculoIdFunIdAndFlgProcessaAndEstActAdm(funcionario, 1, 1)) {
+        if (carreira != null && Objects.equals(outra.getId(), carreira.getId())) continue;
+        outra.setFlgProcessa(0);
+        outra.setEstActAdm(0);
+        carreiraEntityRepository.save(outra);
+      }
+    }
+
     if (sitNova) { sit.setEstado(Estado.A); situacaoLaboralEntityRepository.save(sit); }
     if (mobNova) { mob.setEstado(Estado.A); mobilidadeEntityRepository.save(mob); }
     if (carreiraNova) {
@@ -668,14 +680,20 @@ public class GestaoRelacaoLaboralService {
   private void preencherCarreira(CarreiraEntity c, CarreiraEntity carreiraBase, ParamEscalaoEntity escalao,
                                  ParamCargoEntity cargo, BigDecimal salario, TiposRelacionamentoEntity base,
                                  Set<String> tiposCarr, RelacaoLaboralReqDTO dto) {
+    var escolhida = dto.getCarreira() != null
+        ? ValidationUtil.ref(entityManager, ParamCarreiraEntity.class, dto.getCarreira()) : null;
+    // Outra Carreira escolhida só com CARGO: o escalão (e a categoria) herdados são da carreira antiga e
+    // não transitam — antes a carreira escolhida era ignorada e ficava a do escalão herdado.
+    boolean mudouCarreira = !tiposCarr.contains(ESCALAO) && escolhida != null && escalao != null
+        && escalao.getParamCarrId() != null && !Objects.equals(escalao.getParamCarrId().getId(), escolhida.getId());
+    if (mudouCarreira) escalao = null;
     c.setEscalaoId(escalao);
     c.setCargoId(cargo);
     ParamCarreiraEntity carrPccs = escalao != null && escalao.getParamCarrId() != null ? escalao.getParamCarrId()
-        : (dto.getCarreira() != null ? ValidationUtil.ref(entityManager, ParamCarreiraEntity.class, dto.getCarreira())
-        : (carreiraBase != null ? carreiraBase.getCarrPccsId() : null));
+        : (escolhida != null ? escolhida : (carreiraBase != null ? carreiraBase.getCarrPccsId() : null));
     c.setCarrPccsId(carrPccs);
     c.setCategoriaId(escalao != null && escalao.getParamCategoriaId() != null ? escalao.getParamCategoriaId()
-        : (carreiraBase != null ? carreiraBase.getCategoriaId() : null));
+        : (!mudouCarreira && carreiraBase != null ? carreiraBase.getCategoriaId() : null));
     // SALARIO é NOT NULL na carreira: sem salário novo, mantém o da carreira/vínculo anterior.
     var valor = salario != null ? salario
         : carreiraBase != null && carreiraBase.getSalario() != null ? carreiraBase.getSalario()

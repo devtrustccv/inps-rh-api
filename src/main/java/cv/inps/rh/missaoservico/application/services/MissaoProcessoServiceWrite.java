@@ -453,27 +453,6 @@ public class MissaoProcessoServiceWrite {
     documentoRepository.saveAll(sync);
   }
 
-  /** Acrescenta (sem id) ou actualiza (com id) um anexo, mantendo os restantes do registo. */
-  private void acrescentarAnexo(String referenciaName, Long referenciaId, UUID referenciaUuid, AnexoReqDTO anexo) {
-    DocumentoMapper.anexoPreenchidoOuErro(anexo);
-    var existentes = documentoRepository.findAllByReferenciaNameAndReferenciaUuid(referenciaName, referenciaUuid);
-    var outros = anexo.getId() == null ? existentes
-        : existentes.stream().filter(d -> !Objects.equals(d.getId(), anexo.getId())).toList();
-    var mantidos = outros.stream()
-        .filter(d -> d.getEstado() != Estado.E && d.getEstado() != Estado.I)
-        .map(d -> {
-          var a = new AnexoReqDTO();
-          a.setId(d.getId());
-          a.setTipoDocumentoId(d.getTpDocumentoId() != null ? d.getTpDocumentoId().getId() : null);
-          a.setDocumento(d.getUrl());
-          return a;
-        })
-        .toList();
-    var lista = new ArrayList<AnexoReqDTO>(mantidos);
-    lista.add(anexo);
-    sincronizarAnexos(referenciaName, referenciaId, referenciaUuid, lista);
-  }
-
   /**
    * Gera o PDF da nota de encomenda, guarda-o no MinIO e regista-o; a versão anterior fica inactiva.
    *
@@ -914,9 +893,11 @@ public class MissaoProcessoServiceWrite {
         det.setEstado(ESTADO_INATIVO);
         detsToSave.add(det);
       }
-      for (var doc : documentoRepository.findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_MISSAO_LOGISTICA.name(), orfa.getUuid())) {
-        doc.setEstado(Estado.I);
-        docsToSave.add(doc);
+      for (var ref : List.of(TableName.RH_T_MISSAO_LOGISTICA.name(), MissaoProcessoSupport.REF_DOC_CABIMENTO)) {
+        for (var doc : documentoRepository.findAllByReferenciaNameAndReferenciaUuid(ref, orfa.getUuid())) {
+          doc.setEstado(Estado.I);
+          docsToSave.add(doc);
+        }
       }
     }
 
@@ -1301,10 +1282,11 @@ public class MissaoProcessoServiceWrite {
         }
         linha.setEstadoCabimento(ESTADO_CABIMENTADO);
       }
-      if (item.getAnexo() != null) {
-        // A linha pode ter várias faturas (spec 4.2): aqui só se acrescenta/actualiza este anexo,
-        // sem eliminar as outras faturas da logística.
-        acrescentarAnexo(TableName.RH_T_MISSAO_LOGISTICA.name(), linha.getId(), linha.getUuid(), item.getAnexo());
+      // Anexo do cabimento: um por linha, na referência própria (já não toca nas faturas da logística).
+      // Sem id substitui o anterior (não duplica a cada gravação); a linha vazia do ecrã é ignorada.
+      var anexoCab = item.getAnexo();
+      if (anexoCab != null && (anexoCab.getId() != null || DocumentoMapper.anexoPreenchidoOuErro(anexoCab))) {
+        sincronizarAnexo(MissaoProcessoSupport.REF_DOC_CABIMENTO, linha.getId(), linha.getUuid(), anexoCab);
       }
       toSave.add(linha);
     }

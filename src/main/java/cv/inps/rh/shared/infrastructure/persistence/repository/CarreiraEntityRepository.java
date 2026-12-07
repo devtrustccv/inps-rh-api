@@ -39,6 +39,8 @@ public interface CarreiraEntityRepository extends
   // Carreiras actualmente activas do funcionário (estado A e ainda em vigor: data fim nula).
   List<CarreiraEntity> findAllByContrVinculoIdFunIdAndEstadoAndDataFimIsNull(FuncionarioEntity fun, Estado estado);
 
+  List<CarreiraEntity> findAllByContrVinculoIdFunIdAndFlgProcessaAndEstActAdm(FuncionarioEntity fun, Integer flgProcessa, Integer estActAdm);
+
   /**
    * Carreiras "em vigor" do funcionário: estado A e ainda não terminadas (DATA_FIM nula OU futura).
    * É o critério correto para "carreiras activas" — uma carreira activa pode ter DATA_FIM = fim do

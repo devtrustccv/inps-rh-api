@@ -39,6 +39,7 @@ import org.springframework.util.StringUtils;
 import java.util.*;
 
 import static cv.inps.rh.missaoservico.application.services.MissaoProcessoSupport.ESTADO_ATIVO;
+import static cv.inps.rh.missaoservico.application.services.MissaoProcessoSupport.REF_DOC_CABIMENTO;
 import static cv.inps.rh.missaoservico.application.services.MissaoProcessoSupport.REF_DOC_REQUISICAO_PDF;
 
 /** Leitura das etapas dos processos de missão (modelo por processo, spec 14/09). */
@@ -718,7 +719,7 @@ public class MissaoProcessoServiceRead {
       item.setCabId(l.getCabId() != null && l.getCabId() > 0 ? l.getCabId() : null);
       item.setEstadoCabimento(l.getEstadoCabimento());
       item.setColaboradores(colaboradores);
-      item.setDocumento(documentoMaisRecente(TableName.RH_T_MISSAO_LOGISTICA.name(), l.getUuid(), false));
+      item.setDocumento(documentoMaisRecente(REF_DOC_CABIMENTO, l.getUuid(), false));
       itens.add(item);
     }
     return itens;

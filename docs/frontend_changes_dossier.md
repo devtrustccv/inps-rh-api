@@ -323,6 +323,9 @@ Base: `/api/v1/funcionarios/{idFuncionario}/relacao-laboral`.
 | Editar um registo `A` que **não é o atual** → 400 *"Só a relação laboral atual pode ser editada…"*. Com outro registo/pedido por validar ou corrigir → 409 *"Existe uma relação laboral por validar ou por corrigir."* | Mostrar o `title` |
 | **Tem Carreira = Não** → o tiprel novo fica sem `CARREIRA_ID` (antes herdava a carreira do anterior) | — |
 | **Detalhe de alterações** (`GET api/v1/funcionarios/validacoes/{id}/detalhes`) passa a vir preenchido nas validações `GESTAO_LABORAL`: tiprel anterior → novo (escalão, cargo, salário, moeda, tipo, datas, obs) e, quando o registo criou linha própria, situação laboral, mobilidade e carreira | Nada a mudar: a grelha do validador já lê este endpoint |
+| **Situação Atual = SIM** ao validar fecha **todas** as carreiras do colaborador com `FLG_PROCESSA=1` e `EST_ACT_ADM=1` (passam a 0), excepto a do registo novo — antes só a do registo anterior, e podia ficar mais do que uma activa | — |
+| Só **CARGO** com **outra Carreira** escolhida: a carreira nova fica com a carreira escolhida (`carreira`) e **sem escalão nem categoria** (os herdados eram da carreira antiga). Antes a carreira escolhida era ignorada | — |
+| `PUT .../relacao-laboral/{tiprelUuid}/situacao` (Editar Situação) num registo **não validado** (`P`/`C`/`I`) → 400 *"Só se edita a situação de uma relação laboral validada…"* | Mostrar a ação só nos registos `A`; mostrar o `title` |
 
 O detalhe também ficou certo nos reenvios de correção em geral (antes podia sair com os valores do 1.º envio e linhas
 "INICIAL" de salário/moeda vazias). Sem mudança de BD.

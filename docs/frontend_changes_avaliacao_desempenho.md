@@ -7,6 +7,9 @@ backend descrevia como "Rascunho" e o badge do front como "Ativo"). Na lista vem
 `estadoDescricao = "Concluído"`; o badge do front (`getAvaliacaoStatusBadge`) já mostra "Concluído". Sem mudança de BD
 (as linhas já gravadas em dev com `'A'` ficam como estão).
 
+`GET /avaliacao-desempenho/avaliacoes/{uuid}/avaliacao-final` de uma avaliação directa devolve a nota gravada em
+`avaliacaoExpressivaQuantitativa` (e a qualitativa da escala) com `periodos: []` — antes vinha tudo `null`.
+
 ## 2026-10-29 — Mensagens de erro legíveis (bateria AVD como cliente)
 
 Os status HTTP **não mudam**; só o texto do `title`/`detail`, que passa a ser frase para o utilizador.

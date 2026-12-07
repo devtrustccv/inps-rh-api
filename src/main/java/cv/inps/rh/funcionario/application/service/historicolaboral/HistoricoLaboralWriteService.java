@@ -66,6 +66,9 @@ public class HistoricoLaboralWriteService {
     if (relacionamento.getFunId() == null || !relacionamento.getFunId().getId().equals(funcionario.getId()))
       throw IgrpResponseStatusException.badRequest("Histórico laboral não pertence ao funcionário");
 
+    if (relacionamento.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest(
+          "Só se edita a situação de uma relação laboral validada (esta está pendente, em correção ou inativa).");
     if (!processamentoFuncionarioRepository.existsByTiprel_Id(relacionamento.getId()))
       throw IgrpResponseStatusException.badRequest(
           "A relação laboral ainda não tem processamento salarial: use \"Editar Relação Laboral\".");
