@@ -223,6 +223,10 @@ public class GestaoRelacaoLaboralService {
       throw IgrpResponseStatusException.badRequest(
           "Só a relação laboral atual pode ser editada; para outra alteração use \"Novo Relação Laboral\".");
     garantirSemPendentes(funcionario);
+    // A alteração substitui a relação atual: com NÃO o colaborador ficava sem relação atual.
+    if (situacaoAtual(dto) == 0)
+      throw IgrpResponseStatusException.badRequest(
+          "A relação laboral atual não pode passar a Situação Atual = Não; para lançar histórico use \"Novo Relação Laboral\".");
 
     var tipos = tiposDoRegisto(rel);
     validarDatas(dto, rel.getTiprelId());
@@ -438,7 +442,8 @@ public class GestaoRelacaoLaboralService {
     }
 
     if (sitNova) { sit.setEstado(Estado.A); situacaoLaboralEntityRepository.save(sit); }
-    if (mobNova) { mob.setEstado(Estado.A); mobilidadeEntityRepository.save(mob); }
+    // Histórico (NÃO): a mobilidade fica como as fechadas (I com data fim) — só uma mobilidade ativa.
+    if (mobNova) { mob.setEstado(est == 0 && !substitui ? Estado.I : Estado.A); mobilidadeEntityRepository.save(mob); }
     if (carreiraNova) {
       carreira.setEstado(Estado.A);
       carreira.setEstActAdm(est);
@@ -836,6 +841,14 @@ public class GestaoRelacaoLaboralService {
       throw IgrpResponseStatusException.badRequest("Indique a Data Início.");
     if (dto.getDataFim() != null && dto.getDataFim().isBefore(dto.getDataInicio()))
       throw IgrpResponseStatusException.badRequest("A Data Fim não pode ser anterior à Data Início.");
+    // Situação Atual = NÃO é um registo de histórico (decisão R7, 07/12): tem fim e não fecha nada, por isso
+    // pode ser anterior à relação atual; as datas são responsabilidade do utilizador (R8).
+    if (situacaoAtual(dto) == 0) {
+      if (dto.getDataFim() == null)
+        throw IgrpResponseStatusException.badRequest(
+            "Com Situação Atual = Não o registo é histórico: indique a Data Fim.");
+      return;
+    }
     // O anterior fecha na véspera do novo: o novo tem de começar depois do início do anterior.
     if (anterior != null && anterior.getDataInicio() != null && !dto.getDataInicio().isAfter(anterior.getDataInicio()))
       throw IgrpResponseStatusException.badRequest("A Data Início tem de ser posterior a "
