@@ -26,4 +26,6 @@ public class RegistarAvaliacaoFinalDTO  {
   @NotNull(message = "The field <avaliacaoFinal> is required")
   private BigDecimal avaliacaoFinal ;
 
+  private Integer ano ;
+
 }

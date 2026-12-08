@@ -1,5 +1,15 @@
 # Avaliação de Desempenho — alterações de API
 
+## 2026-12-07 — Avaliação final directa (contratados) nasce Concluída
+
+`POST /avaliacao-desempenho/avaliacoes/avaliacao-final` grava a avaliação com `ESTADO = 'C'` (antes `'A'`, que o
+backend descrevia como "Rascunho" e o badge do front como "Ativo"). Na lista vem `estado = "C"` e
+`estadoDescricao = "Concluído"`; o badge do front (`getAvaliacaoStatusBadge`) já mostra "Concluído". Sem mudança de BD
+(as linhas já gravadas em dev com `'A'` ficam como estão).
+
+`GET /avaliacao-desempenho/avaliacoes/{uuid}/avaliacao-final` de uma avaliação directa devolve a nota gravada em
+`avaliacaoExpressivaQuantitativa` (e a qualitativa da escala) com `periodos: []` — antes vinha tudo `null`.
+
 ## 2026-10-29 — Mensagens de erro legíveis (bateria AVD como cliente)
 
 Os status HTTP **não mudam**; só o texto do `title`/`detail`, que passa a ser frase para o utilizador.

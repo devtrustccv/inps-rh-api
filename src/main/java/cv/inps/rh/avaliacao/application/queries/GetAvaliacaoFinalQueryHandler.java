@@ -93,6 +93,13 @@ public class GetAvaliacaoFinalQueryHandler implements QueryHandler<GetAvaliacaoF
       }
     }
 
+    // Avaliação final directa (contratados, spec Dezembro 2): sem períodos nem detalhe — a nota é a de
+    // RH_T_AVD.AVALIACAO_FINAL e não há ponderações a mostrar.
+    if (detalhesPorPeriodo.isEmpty() && base.getAvaliacaoFinal() != null) {
+      periodos.clear();
+      notaFinal = base.getAvaliacaoFinal();
+    }
+
     notaFinal = AvaliacaoPeriodoService.escala2(notaFinal);
 
     var response = new AvaliacaoFinalDTO();

@@ -57,9 +57,12 @@ public class DetalheAlteracoesService implements DetalheAlteracoes {
     PersistenceUnitUtil util = entityManagerFactory.getPersistenceUnitUtil();
     List<Campos.Campo> lista = campos.lista();
     List<Valor> valores = new ArrayList<>(lista.size());
+    // O acessor lê o campo Java directamente: num proxy (ex. rel.getTiprelId()) todos os campos vinham
+    // a null e o detalhe ficava errado. Só o ALVO é desembrulhado; as FKs dele continuam por inicializar.
+    Object real = (alvo == null) ? null : org.hibernate.Hibernate.unproxy(alvo);
 
     for (Campos.Campo c : lista) {
-      Object bruto = (alvo == null) ? null : c.acessor().apply(alvo);
+      Object bruto = (real == null) ? null : c.acessor().apply(real);
       if (bruto == null) {
         valores.add(Valor.VAZIO);
       } else if (c.referencia()) {

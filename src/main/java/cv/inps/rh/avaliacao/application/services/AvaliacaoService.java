@@ -247,7 +247,12 @@ public class AvaliacaoService {
               + " tem vínculo " + Objects.toString(relacao.getVinculoDesc(), "sem descrição") + ".");
     }
 
-    var ano = java.time.LocalDate.now().getYear();
+    // Ano escolhido no modal (por defeito o corrente); não pode ser futuro.
+    var anoCorrente = java.time.LocalDate.now().getYear();
+    var ano = dto.getAno() != null ? dto.getAno() : anoCorrente;
+    if (ano > anoCorrente) {
+      throw IgrpResponseStatusException.badRequest("O ano da avaliação não pode ser posterior a " + anoCorrente + ".");
+    }
     if (!avaliacaoRepository.findAllByFuncionario_IdAndAno(funcionario.getId(), ano).isEmpty()) {
       throw IgrpResponseStatusException.badRequest(
           "Já existe avaliação de " + funcionario.getNome() + " em " + ano + ".");
@@ -261,7 +266,8 @@ public class AvaliacaoService {
     avaliacao.setFuncionario(funcionario);
     avaliacao.setAno(ano);
     avaliacao.setAbrangencia(AbrangenciaAvaliacao.INDIVIDUAL.name());
-    avaliacao.setEstado(ESTADO_ATIVO);
+    // Nota final directa: a avaliação nasce concluída (C), como a do processo quando todos os períodos têm nota.
+    avaliacao.setEstado("C");
     avaliacao.setAvaliacaoFinal(nota);
     if (relacao.getDirecaoId() != null) avaliacao.setInstitId(instituicaoRepository.findById(relacao.getDirecaoId()).orElse(null));
     if (relacao.getSeccaoId() != null) avaliacao.setSeccaoId(secaoRepository.findById(relacao.getSeccaoId()).orElse(null));

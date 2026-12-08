@@ -67,6 +67,7 @@ public class MissaoServicoServiceWrite {
   private final FuncionarioEntityRepository funcionarioRepository;
   private final cv.inps.rh.shared.infrastructure.persistence.repository.RhVRelacaoLaboralEntityRepository relacaoLaboralRepository;
   private final DocumentoEntityRepository documentoRepository;
+  private final DirecaoEntityRepository direcaoRepository;
   private final NotificacaoEntityRepository notificacaoRepository;
   private final DocumentoMapper documentoMapper;
   private final EmailService emailService;
@@ -526,6 +527,8 @@ public class MissaoServicoServiceWrite {
    */
   private Long institOuDaRelacao(MissaoColaboradorRequestDTO dto, FuncionarioEntity fun) {
     if (dto != null && dto.getInstitId() != null) {
+      if (!direcaoRepository.existsById(dto.getInstitId()))
+        throw IgrpResponseStatusException.badRequest("Direção inválida: o valor indicado não existe.");
       return dto.getInstitId();
     }
     if (fun == null || fun.getUuid() == null) {

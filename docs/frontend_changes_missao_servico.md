@@ -35,6 +35,14 @@ Cabimento enquanto a ajuda de custo ainda está na Logística.
 4. `AUTORIZACAO` é agora uma **etapa própria**. Acabou o artifício de distinguir Cabimentação de
    Autorização pelo `estadoCabimento`.
 
+### Alterações de 2026-12-07 — revisão das Melhorias de Dezembro (4.1 / 4.2)
+
+| Alteração | Impacto no front-end |
+|---|---|
+| **Direção do colaborador validada**: `institId` em `colaboradores[]` (submissão) que não exista → 400 *"Direção inválida: o valor indicado não existe."* (antes gravava qualquer número). Sem `institId` continua a assumir a direção da relação laboral atual | Enviar o id da lista de direções; mostrar o `title` |
+| **Anexos meio preenchidos dão 400** na Logística (`anexos[]` das faturas), no cabimento (`anexo`) e na proposta: ficheiro sem `tipoDocumentoId` → *"Indique o Tipo de Documento do anexo."*; tipo sem ficheiro → *"Anexe o ficheiro do documento indicado."*. Antes a linha era descartada e, nas faturas, **as existentes passavam a `E`**. A linha totalmente vazia continua a ser ignorada | Reenviar cada fatura existente com `id` + `tipoDocumentoId` + `documento` (como o `GET` devolve); não deixar o tipo vazio quando o domínio ainda não carregou |
+| **Anexo do Cabimento com referência própria** (`RH_T_MISSAO_LOGISTICA_CABIMENTO`): o `anexo` de `PUT .../processos/{tipo}/cabimento` deixa de partilhar a referência das faturas da linha (antes sobrescrevia uma fatura). Um anexo por linha: enviado **sem `id` substitui** o anterior (antes duplicava a cada gravação); a linha vazia é ignorada. O `GET .../cabimento` devolve-o em `itens[].documento`, e o `GET .../logistica` já não o mostra como fatura. Anexos de cabimento gravados antes desta data ficam na referência antiga | Reenviar o anexo existente com o `id` (ou sem `id` para o trocar) |
+
 ### Alterações de 2026-11-12 — reteste QA 1.2 (09/11) 🔴
 
 | Alteração | Impacto no front-end | Item |
