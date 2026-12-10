@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 public class FuncionarioReadService {
 
   private final RhVDossieEntityRepository dossieRepository;
+  private final cv.inps.rh.shared.infrastructure.persistence.repository.FuncionarioEntityRepository funcionarioEntityRepository;
 
   @Transactional(readOnly = true)
   public WrapperListaFuncionarioDTO getListFuncionarios(GetListFuncionariosQuery query) {
@@ -110,6 +111,11 @@ public class FuncionarioReadService {
     var pageable = PageRequest.of(pageNumber, pageSize, Sort.by(Sort.Direction.DESC, "id"));
     var page = dossieRepository.findAll(spec, pageable);
 
+    // Registos rejeitados (nunca validados) da página: escondem o Inativar e mostram o Resgatar.
+    var idsPagina = page.getContent().stream().map(RhVDossieEntity::getFunId).filter(Objects::nonNull).toList();
+    var rejeitados = idsPagina.isEmpty() ? java.util.Set.<Long>of()
+        : new java.util.HashSet<>(funcionarioEntityRepository.findIdsRegistoRejeitado(idsPagina));
+
     //mapear para DTO
     List<FuncionarioListDTO> content = page.getContent()
         .stream()
@@ -154,6 +160,7 @@ public class FuncionarioReadService {
           dto.setEstadoRegistoDesc(Estado.fromCode(estadoRegisto)
               .map(Estado::getDescription)
               .orElse("Desconhecido"));
+          dto.setRegistoRejeitado(rejeitados.contains(d.getFunId()));
           return dto;
         }).toList();
 

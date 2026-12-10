@@ -59,4 +59,7 @@ public class FuncionarioListDTO  {
 
   private String numColaborador ;
 
+
+  private Boolean registoRejeitado ;
+
 }

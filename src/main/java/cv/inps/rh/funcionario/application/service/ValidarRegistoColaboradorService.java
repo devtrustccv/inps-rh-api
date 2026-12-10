@@ -360,6 +360,31 @@ public class ValidarRegistoColaboradorService {
     return new SuccessResponseDTO(true, rejeitado.getUuid().toString(), "Colaborador registado com sucesso.", alertas);
   }
 
+  /**
+   * Resgatar um registo de colaborador rejeitado por engano: repõe o registo (e todo o grafo) em P e
+   * reabre a validação rejeitada mais recente (I -> P), voltando à fila de validação como estava antes
+   * da rejeição. Só para registos rejeitados (nunca validados) — não serve para reativar inativados.
+   */
+  @Transactional
+  public SuccessResponseDTO resgatarRegistoRejeitado(String idFuncionario) {
+    var funcionario = funcionarioEntityRepository.findByUuidOrThrow(IdentificadorUnico.from(idFuncionario).valor());
+    if (funcionarioEntityRepository.findIdsRegistoRejeitado(List.of(funcionario.getId())).isEmpty()) {
+      throw IgrpResponseStatusException.badRequest("Só é possível resgatar um registo de colaborador rejeitado.");
+    }
+    var validacao = validacaoEntityRepository
+        .findFirstByFunId_UuidAndEstadoAndTipoAccaoAndReferenciaNameOrderByIdDesc(funcionario.getUuid(), Estado.I,
+            TipoAcao.INSERT.name(), Referencia.REGISTO_COLABORADOR.name())
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest(
+            "Não foi encontrada a validação rejeitada deste registo de colaborador."));
+    // A validação reabre-se aqui (a mais recente); o mudaEstado só move o grafo do registo.
+    validacao.setEstado(Estado.P);
+    validacaoEntityRepository.save(validacao);
+    mudaEstado(funcionario, Estado.P, false);
+    funcionarioEntityRepository.saveAndFlush(funcionario);
+    return new SuccessResponseDTO(true, funcionario.getUuid().toString(),
+        "Registo de colaborador resgatado: voltou a pendente de validação.", List.of());
+  }
+
   private void mudaEstado(FuncionarioEntity funcionarioEntity, Estado estado) {
     mudaEstado(funcionarioEntity, estado, true);
   }

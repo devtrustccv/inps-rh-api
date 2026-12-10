@@ -530,4 +530,35 @@ public class FuncionarioController {
       return commandBus.send(command);
   }
 
+   @PostMapping(
+   value = "{idFuncionario}/resgatar-registo"
+  )
+  @Operation(
+    summary = "Resgatar registo rejeitado",
+    description = "Repõe em pendente de validação um registo de colaborador rejeitado por engano",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          description = "",
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<SuccessResponseDTO> resgatarRegistoColaborador(
+    @PathVariable(value = "idFuncionario") String idFuncionario)
+  {
+
+      final var command = new ResgatarRegistoColaboradorCommand(idFuncionario);
+
+       ResponseEntity<SuccessResponseDTO> response = commandBus.send(command);
+
+       return response;
+  }
+
 }
