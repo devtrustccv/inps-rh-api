@@ -928,8 +928,8 @@ public class CarreiraWriteService {
                 if (s.getObservacoes() != null) obj.setObs(ValidationUtil.trimToNull(s.getObservacoes()));
                 return obj;
               }
-              obj.setPercentagem(s.getPercentagem());
-              obj.setValor(s.getValor());
+              // Subsídio por percentagem: grava só a percentagem (valor nulo).
+              DefinicaoRemuneracaoMapper.aplicarPercentagemOuValor(obj, s);
               obj.setObs(ValidationUtil.trimToNull(s.getObservacoes()));
               var tmRef = ValidationUtil.ref(entityManager, TipoMovimentoEntity.class, s.getTipoSubsidioId());
               if (tmRef != null) obj.setTmId(tmRef);

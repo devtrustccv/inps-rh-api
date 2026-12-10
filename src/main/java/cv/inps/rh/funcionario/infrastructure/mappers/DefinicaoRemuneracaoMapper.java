@@ -108,7 +108,7 @@ public class DefinicaoRemuneracaoMapper {
    * Subsídio por percentagem: grava-se só a PERCENTAGEM e o VALOR fica nulo (não se converte em valor;
    * o processamento aplica-a ao salário). Sem percentagem: valor indicado (0 se vazio) e percentagem 0.
    */
-  private static void aplicarPercentagemOuValor(DefinicaoRemuneracaoEntity e, SubsidioReqDTO s) {
+  public static void aplicarPercentagemOuValor(DefinicaoRemuneracaoEntity e, SubsidioReqDTO s) {
     boolean porPercentagem = s.getPercentagem() != null && s.getPercentagem().signum() > 0;
     e.setPercentagem(porPercentagem ? s.getPercentagem() : BigDecimal.ZERO);
     e.setValor(porPercentagem ? null : (s.getValor() != null ? s.getValor() : BigDecimal.ZERO));
