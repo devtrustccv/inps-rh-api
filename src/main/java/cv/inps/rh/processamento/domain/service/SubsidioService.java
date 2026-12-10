@@ -5,12 +5,11 @@ import cv.inps.rh.configuracao.application.services.model.WrapperListDTO;
 import cv.inps.rh.funcionario.application.rules.FuncionarioRules;
 import cv.inps.rh.processamento.application.dto.SubsidioFeriaDetalheFullDTO;
 import cv.inps.rh.processamento.application.dto.SubsidioNatalEditarRequestDTO;
-import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
-import org.springframework.util.StringUtils;
 import cv.inps.rh.processamento.application.dto.SubsidioResponseNatalDTO;
 import cv.inps.rh.processamento.domain.models.SubsidioNatalStatus;
 import cv.inps.rh.shared.application.constants.Estado;
 import cv.inps.rh.shared.config.ApplicationAuditorAware;
+import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.SubsidioEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ValidacaoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
@@ -20,6 +19,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -314,12 +314,15 @@ public class SubsidioService {
     return subsidios;
   }
 
+  @Transactional
   public void calcularSubsidioferias(Integer ano) {
-    vsubsidioFeriaEntityRepository.calcularDiasFeria(
+    var msgErro = vsubsidioFeriaEntityRepository.calcularDiasFeria(
         ano.toString(),
         1L, // TODO 06/09/2026 13:30 remove this from procedure
         applicationAuditorAware.getCurrentSubjectName()
     );
+    if (StringUtils.hasText(msgErro))
+      throw IgrpResponseStatusException.badRequest(msgErro);
   }
 
   public SubsidioFeriaDetalheFullDTO getDetalhesSubsidio(Integer ano, Long funId) {
