@@ -2,6 +2,7 @@ package cv.inps.rh.processamento.domain.service.processamentosalarial;
 
 import cv.inps.rh.processamento.application.constants.TipoValidacaoProcessamentoSalarial;
 import cv.inps.rh.processamento.application.dto.ProcessamentoSalarioRequestDTO;
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.ProcessarSalarioApi;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.OperationOutcomeResponse;
 import cv.inps.rh.shared.application.events.NotificationEvent;
@@ -9,6 +10,7 @@ import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.shared.config.ApplicationAuditorAware;
 import cv.inps.rh.shared.domain.events.EventPublisher;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
+import cv.inps.rh.shared.infrastructure.persistence.entity.IAMUserProfileEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ProcessamentoSalarialEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.ProcessamentoSalarialEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.TiposRelacionamentoEntityRepository;
@@ -34,6 +36,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 @Slf4j
@@ -43,6 +46,11 @@ public class ProcessamentoSalarialWriteService {
 
   private static final DateTimeFormatter FORMATO_DATA_SERVICO_FINANCEIRO = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
+  private static final int MAX_MOTIVO_ESTORNO = 100;
+  private static final String ESTADO_CABIMENTO_ANULADO = "ANULADO";
+  private static final Set<String> ESTADOS_CABIMENTO_AUTORIZADO =
+      Set.of("AUTORIZADO", "EM_PAGAMENTO", "EMITIDO", "PAGO_PARCIAL", "PAGO");
+
   private final TiposRelacionamentoEntityRepository tiposRelacionamentoEntityRepository;
   private final ProcessamentoSalarialEntityRepository processamentoSalarialEntityRepository;
   private final DataSource dataSource;
@@ -50,6 +58,7 @@ public class ProcessamentoSalarialWriteService {
   private final ApplicationAuditorAware applicationAuditorAware;
   private final IAMUserProfileService iamUserProfileService;
   private final ProcessarSalarioApi processarSalarioApi;
+  private final CabimentoApi cabimentoApi;
   private final EventPublisher eventPublisher;
   private final TransactionTemplate transactionTemplate;
 
@@ -355,51 +364,124 @@ public class ProcessamentoSalarialWriteService {
     );
   }
 
-  @Transactional
   public void autorizar(List<Long> ids) {
 
-    var processes = processamentoSalarialEntityRepository.findAllById(ids);
     var username = applicationAuditorAware.getCurrentSubjectName();
-    var updatedRows = processamentoSalarialEntityRepository.atualizarEstadoEUtilizadores(
-        ids,
-        List.of(StatusProcessamento.CABIMENTADO.name()),
-        StatusProcessamento.AUTORIZADO.name(),
-        null,
-        null,
-        null,
-        username
-    );
-    if (updatedRows != ids.size())
-      throw IgrpResponseStatusException.badRequest("Existem processos que não se encontram no estado Cabimentado");
+    var processes = findCabimentados(ids);
+    var utilizadorSigof = processarSalarioApi.isEnableCabimentation() ? resolverUtilizadorSigof(username) : null;
 
-    publicarNotificacoes(
-        processes,
-        ProcessamentoSalarialEntity::getUserCabimento,
-        "Autorização"
-    );
+    executarUmAUm(processes, "Autorização", process -> {
+      if (processarSalarioApi.isEnableCabimentation())
+        autorizarNoServicoFinanceiro(process, utilizadorSigof);
+      transactionTemplate.executeWithoutResult(_ -> processamentoSalarialEntityRepository.atualizarEstadoEUtilizadores(
+          List.of(process.getId()),
+          List.of(StatusProcessamento.CABIMENTADO.name()),
+          StatusProcessamento.AUTORIZADO.name(),
+          null,
+          null,
+          null,
+          username
+      ));
+    });
   }
 
-  @Transactional
-  public void eliminarCabimento(List<Long> ids) {
+  public void eliminarCabimento(List<Long> ids, String motivo) {
 
-    var processes = processamentoSalarialEntityRepository.findAllById(ids);
-    var updatedRows = processamentoSalarialEntityRepository.atualizarEstadoEUtilizadores(
+    var processes = findCabimentados(ids);
+    if (processarSalarioApi.isEnableCabimentation()
+        && (!StringUtils.hasText(motivo) || motivo.trim().length() > MAX_MOTIVO_ESTORNO))
+      throw IgrpResponseStatusException.badRequest(
+          "Para eliminar o cabimento indique o motivo na Observação (até %d caracteres).".formatted(MAX_MOTIVO_ESTORNO));
+
+    executarUmAUm(processes, "Eliminação do cabimento", process -> {
+      if (processarSalarioApi.isEnableCabimentation())
+        estornarNoServicoFinanceiro(process, motivo.trim());
+      transactionTemplate.executeWithoutResult(_ -> {
+        processamentoSalarialEntityRepository.atualizarEstadoEUtilizadores(
+            List.of(process.getId()),
+            List.of(StatusProcessamento.CABIMENTADO.name()),
+            StatusProcessamento.VALIDADO_DEFINITIVO.name(),
+            null,
+            null,
+            null,
+            null
+        );
+        processamentoSalarialEntityRepository.limparCabimento(process.getId());
+      });
+    });
+  }
+
+  private List<ProcessamentoSalarialEntity> findCabimentados(List<Long> ids) {
+    var processes = processamentoSalarialEntityRepository.findByIdInAndEstado(
         ids,
-        List.of(StatusProcessamento.CABIMENTADO.name()),
-        StatusProcessamento.VALIDADO_DEFINITIVO.name(),
-        null,
-        null,
-        null,
-        null
+        StatusProcessamento.CABIMENTADO.name()
     );
-    if (updatedRows != ids.size())
+    if (processes.size() != ids.size())
       throw IgrpResponseStatusException.badRequest("Existem processos que não se encontram no estado Cabimentado");
 
-    publicarNotificacoes(
-        processes,
-        ProcessamentoSalarialEntity::getUserCabimento,
-        "Eliminação do cabimento"
-    );
+    if (processarSalarioApi.isEnableCabimentation()) {
+      var semCabimento = processes.stream()
+          .filter(process -> process.getCab1Id() == null)
+          .map(ProcessamentoSalarialEntity::getId)
+          .toList();
+      if (!semCabimento.isEmpty())
+        throw IgrpResponseStatusException.badRequest(
+            "Processamentos sem número de cabimento: %s".formatted(semCabimento));
+    }
+    return processes;
+  }
+
+  /**
+   * Processo a processo, sem transação envolvente: o que o serviço financeiro já aceitou tem de ficar registado mesmo
+   * que um dos processos seguintes falhe.
+   */
+  private void executarUmAUm(List<ProcessamentoSalarialEntity> processes, String nomeAcao,
+                             Consumer<ProcessamentoSalarialEntity> acao) {
+    var concluidos = new ArrayList<ProcessamentoSalarialEntity>();
+    try {
+      for (var process : processes) {
+        acao.accept(process);
+        concluidos.add(process);
+      }
+    } finally {
+      publicarNotificacoes(concluidos, ProcessamentoSalarialEntity::getUserCabimento, nomeAcao);
+    }
+  }
+
+  /**
+   * Uma recusa é aceite se o cabimento já estiver autorizado: a tentativa anterior chegou ao serviço
+   * financeiro mas não ficou registada aqui.
+   */
+  private void autorizarNoServicoFinanceiro(ProcessamentoSalarialEntity process, String utilizadorSigof) {
+    var resultado = cabimentoApi.autorizar(process.getCab1Id(), utilizadorSigof);
+    if (!resultado.sucesso() && !ESTADOS_CABIMENTO_AUTORIZADO.contains(estadoDoCabimento(process)))
+      throw IgrpResponseStatusException.badRequest(
+          "O serviço financeiro recusou a autorização do processamento %d: %s"
+              .formatted(process.getId(), resultado.mensagem()));
+  }
+
+  /**
+   * Uma recusa é aceite se o cabimento já estiver anulado, pela mesma razão da autorização.
+   */
+  private void estornarNoServicoFinanceiro(ProcessamentoSalarialEntity process, String motivo) {
+    var resultado = cabimentoApi.estornar(process.getCab1Id(), motivo);
+    if (!resultado.sucesso() && !ESTADO_CABIMENTO_ANULADO.equals(estadoDoCabimento(process)))
+      throw IgrpResponseStatusException.badRequest(
+          "O serviço financeiro recusou o estorno do cabimento do processamento %d: %s"
+              .formatted(process.getId(), resultado.mensagem()));
+  }
+
+  private String estadoDoCabimento(ProcessamentoSalarialEntity process) {
+    return cabimentoApi.consultarEstado(process.getCab1Id()).estado();
+  }
+
+  private String resolverUtilizadorSigof(String username) {
+    return iamUserProfileService.resolverPerfil(username)
+        .map(IAMUserProfileEntity::getUserIdOld)
+        .map(String::trim)
+        .filter(id -> id.matches("\\d+"))
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest(
+            "O utilizador atual não tem id do SIGOF associado, necessário para autorizar o cabimento"));
   }
 
   public String processarSalario(ProcessamentoSalarioRequestDTO request) {
