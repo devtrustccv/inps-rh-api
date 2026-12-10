@@ -68,8 +68,7 @@ public class DefinicaoRemuneracaoMapper {
         ValidationUtil.validateValorNaoNegativo(dto.getValor());
         ValidationUtil.validatePercentagem(dto.getPercentagem());
         found.setTmId(ValidationUtil.ref(entityManager, TipoMovimentoEntity.class, dto.getTipoSubsidioId()));
-        found.setPercentagem(dto.getPercentagem() != null ? dto.getPercentagem() : BigDecimal.ZERO);
-        found.setValor(dto.getValor() != null ? dto.getValor() : BigDecimal.ZERO);
+        aplicarPercentagemOuValor(found, dto);
         found.setObs(dto.getObservacoes());
       } else {
         // Novo subsídio: usar toDefinicaoRemuneracao para garantir funId + uuid + datas (evita
@@ -105,13 +104,22 @@ public class DefinicaoRemuneracaoMapper {
   }
 
 
+  /**
+   * Subsídio por percentagem: grava-se só a PERCENTAGEM e o VALOR fica nulo (não se converte em valor;
+   * o processamento aplica-a ao salário). Sem percentagem: valor indicado (0 se vazio) e percentagem 0.
+   */
+  private static void aplicarPercentagemOuValor(DefinicaoRemuneracaoEntity e, SubsidioReqDTO s) {
+    boolean porPercentagem = s.getPercentagem() != null && s.getPercentagem().signum() > 0;
+    e.setPercentagem(porPercentagem ? s.getPercentagem() : BigDecimal.ZERO);
+    e.setValor(porPercentagem ? null : (s.getValor() != null ? s.getValor() : BigDecimal.ZERO));
+  }
+
   public DefinicaoRemuneracaoEntity toDefinicaoRemuneracao(SubsidioReqDTO s, FuncionarioEntity fun, Estado estado) {
     if (s == null) return null;
     ValidationUtil.validateValorNaoNegativo(s.getValor());
     ValidationUtil.validatePercentagem(s.getPercentagem());
     var de = new DefinicaoRemuneracaoEntity();
-    de.setPercentagem(s.getPercentagem() != null ? s.getPercentagem() : BigDecimal.ZERO);
-    de.setValor(s.getValor() != null ? s.getValor() : BigDecimal.ZERO);
+    aplicarPercentagemOuValor(de, s);
     de.setEstado(estado);
     de.setObs(s.getObservacoes());
     de.setDataInicio(LocalDate.now());
