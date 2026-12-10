@@ -136,8 +136,8 @@ public class ProcessamentoSalarialReadService {
     var procId = Long.valueOf(query.getProcSalId());
 
     var detalhes = isPayment ?
-        procSalCcPagEntityRepository.getDetalhesPagamento(query.getTipoMovimento(), procId, query.getIdItemAto()) :
-        procSalCcRemunEntityRepository.getDetalhesRemuneracao(query.getTipoMovimento(), procId, query.getIdItemAto());
+        procSalCcPagEntityRepository.getDetalhesPagamento(query.getTipoMovimento(), procId, query.getIdItemAto(), query.getShortDesc()) :
+        procSalCcRemunEntityRepository.getDetalhesRemuneracao(query.getTipoMovimento(), procId, query.getIdItemAto(), query.getShortDesc());
 
     var format = NumberUtils.spaceDecimalFormat();
     detalhes.forEach(d -> d.setValorFormatado(formatar(format, d.getValor())));

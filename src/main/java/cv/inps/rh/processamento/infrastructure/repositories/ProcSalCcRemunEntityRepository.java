@@ -73,12 +73,14 @@ public interface ProcSalCcRemunEntityRepository extends
           FROM ProcSalCcRemunEntity e
           WHERE e.tipo = :tipoMovimento
                 AND e.procSalId = :procId
+                AND (:shortDesc IS NULL OR e.shortDesc = :shortDesc)
                 AND (:idItemAto IS NULL OR e.itemActo = :idItemAto)
       """)
   List<DetalhesProcessamentoRowDTO> getDetalhesRemuneracao(
       @Param("tipoMovimento") String tipoMovimento,
       @Param("procId") Long procSalId,
-      @Param("idItemAto") Long idItemAto
+      @Param("idItemAto") Long idItemAto,
+      @Param("shortDesc") String shortDesc
   );
 
   List<ProcSalCcRemunEntity> findByProcSalId(Long procFuncId);

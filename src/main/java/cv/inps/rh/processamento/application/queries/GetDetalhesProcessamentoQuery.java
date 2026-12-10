@@ -23,4 +23,6 @@ public class GetDetalhesProcessamentoQuery implements Query {
 
   @NotNull(message = "The field <idItemAto> is required")
   private Long idItemAto;
+
+  private String shortDesc;
 }

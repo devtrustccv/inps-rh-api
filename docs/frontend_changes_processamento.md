@@ -98,6 +98,11 @@ Cada linha de `content[]` traz `valorFormatado` (mesmo formato: `1234567` → `"
 
 **Ação front:** mostrar `valorFormatado` na coluna Valor do Detalhe.
 
+Novo parâmetro opcional **`shortDesc`** (10/12/2026): filtra o detalhe pela descrição curta da linha. Sem ele, o
+resultado é o de antes.
+
+**Ação front:** ao abrir o detalhe, enviar o `shortDesc` da linha do Resumo.
+
 ---
 
 ## 3. Importação de Movimentos — validar com o id da lista e decisão única (25/11/2026)

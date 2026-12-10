@@ -270,6 +270,11 @@
           "type": "long",
           "name": "idItemActo",
           "isRequired": true
+        },
+        {
+          "type": "string",
+          "name": "shortDesc",
+          "isRequired": false
         }
       ]
     },

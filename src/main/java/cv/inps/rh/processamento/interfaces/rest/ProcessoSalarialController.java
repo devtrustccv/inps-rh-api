@@ -191,9 +191,10 @@ public class ProcessoSalarialController {
       @RequestParam(value = "tipoMovimento") String tipoMovimento,
       @RequestParam(value = "procSalId") String procSalId,
       @RequestParam(value = "tipoDetalhe") String tipoDetalhe,
-      @RequestParam(value = "idItemActo") Long idItemActo
+      @RequestParam(value = "idItemActo") Long idItemActo,
+      @RequestParam(value = "shortDesc", required = false) String shortDesc
   ) {
-    final var query = new GetDetalhesProcessamentoQuery(tipoMovimento, procSalId, tipoDetalhe, idItemActo);
+    final var query = new GetDetalhesProcessamentoQuery(tipoMovimento, procSalId, tipoDetalhe, idItemActo, shortDesc);
 
     return queryBus.handle(query);
   }
