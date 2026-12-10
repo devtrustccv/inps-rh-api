@@ -68,6 +68,7 @@ public interface ProcSalCcRemunEntityRepository extends
               e.relacao,
               e.valor,
               e.descricao,
+              e.shortDesc,
               null
           )
           FROM ProcSalCcRemunEntity e

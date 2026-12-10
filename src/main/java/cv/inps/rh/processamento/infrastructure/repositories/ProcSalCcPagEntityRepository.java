@@ -61,6 +61,7 @@ public interface ProcSalCcPagEntityRepository extends
               e.relacao,
               e.valor,
               e.descricao,
+              e.shortDesc,
               null
           )
           FROM ProcSalCcPagEntity e
