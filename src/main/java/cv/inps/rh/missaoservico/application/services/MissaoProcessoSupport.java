@@ -50,6 +50,11 @@ public class MissaoProcessoSupport {
 
   /** REFERENCIA_NAME do PDF gerado da requisição — distinto da proposta anexada (RH_T_MISSAO_REQUISICAO). */
   public static final String REF_DOC_REQUISICAO_PDF = "RH_T_MISSAO_REQUISICAO_PDF";
+  /**
+   * Anexo do ecrã de Cabimentação (nota de transferência do cabimento manual, spec). Referência própria:
+   * com RH_T_MISSAO_LOGISTICA partilhava a das faturas da linha (spec 4.2) e o cabimento sobrescrevia uma.
+   */
+  public static final String REF_DOC_CABIMENTO = "RH_T_MISSAO_LOGISTICA_CABIMENTO";
 
   private static final String ACTION_NEXT = "NEXT";
 
@@ -172,6 +177,7 @@ public class MissaoProcessoSupport {
     dto.setEstado(c.getEstado());
     var fun = c.getFunId();
     dto.setNumDocumento(StringUtils.hasText(c.getNumDocumento()) ? c.getNumDocumento() : fun != null ? fun.getNumDocumento() : null);
+    dto.setInstitId(c.getInstitId());
     dto.setFunId(fun != null ? fun.getId() : null);
     dto.setFunUuid(fun != null ? fun.getUuid() : null);
     dto.setNomeColaborador(fun != null ? fun.getNome() : null);

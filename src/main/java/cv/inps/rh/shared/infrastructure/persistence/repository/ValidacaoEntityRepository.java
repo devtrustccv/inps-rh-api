@@ -38,6 +38,9 @@ public interface ValidacaoEntityRepository extends JpaRepository<ValidacaoEntity
 
   Optional<ValidacaoEntity> findByFunId_UuidAndEstadoAndTipoAccaoAndReferenciaName(UUID funIdUuid, Estado estado, String tipoAccao, String referenciaName);
 
+  /** A mais recente da referência num estado (pode haver várias rejeitadas em I, como histórico). */
+  Optional<ValidacaoEntity> findFirstByFunId_UuidAndEstadoAndTipoAccaoAndReferenciaNameOrderByIdDesc(UUID funIdUuid, Estado estado, String tipoAccao, String referenciaName);
+
   Optional<ValidacaoEntity> findByReferenciaUuidAndEstadoAndTipoAccaoAndReferenciaName(UUID referenciaUuid, Estado estado, String tipoAccao, String referenciaName);
 
   /**

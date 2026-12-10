@@ -37,6 +37,11 @@ public class MissaoColaboradorEntity extends AuditEntity {
     @JoinColumn(name = "missao_serv_id", referencedColumnName = "id")
     private MissaoServicoEntity missaoServId;
 
+    // Direção com que o colaborador vai na missão (spec 4.1): por defeito a da relação laboral
+    // actual, editável no ecrã. RH_T_MISSAO_COLABORADOR.INSTIT_ID (sem FK na BD).
+    @Column(name = "instit_id")
+    private Long institId;
+
     @Column(name = "estado", length = 1)
     private String estado;
 

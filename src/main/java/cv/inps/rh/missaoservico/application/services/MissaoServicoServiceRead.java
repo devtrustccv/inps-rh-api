@@ -367,6 +367,7 @@ public class MissaoServicoServiceRead {
     dto.setNumDocumento(StringUtils.hasText(c.getNumDocumento())
         ? c.getNumDocumento()
         : numDocumentoFuncionario);
+    dto.setInstitId(c.getInstitId());
     dto.setFunId(c.getFunId() != null ? c.getFunId().getId() : null);
     dto.setFunUuid(c.getFunId() != null ? c.getFunId().getUuid() : null);
     dto.setNomeColaborador(c.getFunId() != null ? c.getFunId().getNome() : null);

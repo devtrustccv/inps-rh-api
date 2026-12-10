@@ -1357,6 +1357,27 @@ lista e o export.
 
 ---
 
+## 34. Exportar Mapa DGT = modelo oficial da DGT (08/12/2026)
+
+`GET /api/v1/assiduidade/feria/exportar-mapa-dgt?ilhaIds=...` (contrato **igual**: mesmos parâmetros, `mapa-dgt.xlsx`).
+Muda só o conteúdo do Excel, que passa a seguir o modelo `MAPA FÉRIAS_GERAL 2026_DGT.xls` (o documento da spec 3.1 no OneDrive):
+
+| Antes (05/12) | Agora |
+|---|---|
+| Uma folha "Mapa DGT" com todas as ilhas | Folha **Total** (nº de colaboradores por ilha + Total) e **uma folha por ilha** escolhida |
+| Só títulos + números | Topo do formulário DGT ("PESSOAL DE &lt;ILHA&gt;", "QUADRO DE PESSOAL/MARÇO", "Não prencher", campos 1./11./16.) e cabeçalho em 3 níveis (grupos, títulos, números) |
+| Colunas numeradas 1–29 | **1–25** nas posições do modelo (B escondida; W e Y sem número, como no modelo) |
+| Uma linha por período de férias; férias em 4 colunas (2 delas numéricas) | **Uma linha por colaborador**; todos os períodos na coluna 25: `dd/mm/aaaa-dd/mm/aaaa; dd/mm/aaaa-dd/mm/aaaa` |
+| "Extraordinárias" duas vezes | Uma vez (coluna 23) |
+| — | Rodapé: "Instituto Nacional de Previdência Social na Praia, 31 de Março de &lt;ano&gt;", "A Comissão Executiva", linha de assinatura e "Presidente" (nome em branco) |
+
+Ação front: nenhuma.
+
+Para a vista `RH_V_MAPA_DGT` (BD): os períodos de férias são lidos de `DATA_INICIO`/`DATA_FIM` (uma linha por período);
+`FERIAS_DATA_INICIO`/`FERIAS_DATA_FIM` (NUMBER) e as colunas de códigos 10–14 não são usadas. O colaborador é
+agrupado por `NUM_BENEFICIARIO_PS` + `NOME` dentro da ilha e ordenado por nome; `LINHA` vazia → nº de ordem.
+No modelo, a coluna 20 traz Base + Prestações regulares (262 de 264 colaboradores).
+
 ## Por decidir com o analista
 
 | # | Assunto |

@@ -181,6 +181,8 @@ public class NovoContratoService {
     var tiposRelacionamentoNovo = dadosContratuaisMapper.toRelacionamento(dadosContratuais, Estado.P);
     tiposRelacionamentoNovo.setFunId(funcionario);
     tiposRelacionamentoNovo.setTipoSituacao(TIPO_NOVO_CONTRATO);
+    // DOSSIÊ, Novo Contrato: REFERENTE = 'NOVO_CONTRATO' (o toRelacionamento põe 'REGISTO_COLABORADOR').
+    tiposRelacionamentoNovo.setReferente(TIPO_NOVO_CONTRATO);
     // Caso de uso 1.2: TIPREL_ID = id do tipo de relacionamento anterior.
     tiposRelacionamentoNovo.setTiprelId(tipoRelacionamentoAtual);
     tiposRelacionamentoNovo.setContrVinculoId(contratoNovo);

@@ -201,3 +201,26 @@ também quando não vem `nome`:
   Não há forma de obter a lista completa — não é para carregar num combobox.
 - Motivo: o Registar Colaborador pedia a lista completa sem a usar e os combobox só eram preenchidos
   quando ela chegava (~6 s). O frontend deixou de a pedir (`useFuncionarioParametrizacao`).
+
+## 11. Declarações — PDF igual aos modelos da DARH (08/12/2026)
+
+Sem mudanças de contrato: os endpoints de `pedidos/declaracoes` e os payloads ficam iguais. Muda só o PDF de
+`GET pedidos/declaracoes/{id}/declaracao`:
+
+- **Os 4 tipos** (`PEDIDO_CREDITO_BANCARIO`, `CREDITO_HABITACAO`, `EFEITO_VISTOS`, `AQUISICAO_DISTICO`) saem no
+  formato dos modelos Word da DARH: logótipo, "DECLARAÇÃO", texto do tipo, "na Praia, <data>", signatário,
+  número `NN/DARH/ano` e rodapé do INPS. Antes o `AQUISICAO_DISTICO` não tinha template próprio.
+- **Número `NN/DARH/ano`**: atribuído ao validar SIM (sequência das declarações, recomeça em 1 em cada ano).
+  Antes da validação o PDF mostra `______/DARH/<ano>` e a marca "NÃO VÁLIDO".
+- **Texto de cada tipo** em Configuração → Documentos Output, com marcadores. Novos: `${tipoContrato}`
+  ("tempo determinado"/"tempo indeterminado"), `${vencimento}` + `${vencimentoExtenso}` (vencimento ativo),
+  `${salarioIliquido}` + `${salarioIliquidoExtenso}` e `${descontos}` (último processamento salarial fechado —
+  validado definitivamente, cabimentado ou autorizado), `${ilha}`, `${dataNascimento}`, `${dataAdmissao}`
+  ("dezembro de 2026"), `${processoDisciplinar}` (a frase "não tem / tem processo disciplinar pendente").
+  `${descontos}` tem de ficar **sozinho numa linha**: é trocado pela tabela (descontos, total, vencimento líquido
+  e a nota "a) Este empréstimo tem seu término a …").
+  IUR e Previdência saem com o nome dos modelos ("Imposto Único s/Rendimentos", "Previdência Social"); os outros
+  descontos com a descrição do movimento (INPSSIGOF.RH_TIPO_MOVIMENTOS, que em 124 movimentos perdeu os acentos).
+- **"Assinado por"**: 1.ª linha = nome do signatário, linhas seguintes = cargo (ex.: "Tatiana Delgado Barbosa" /
+  "Diretora"). A linha "A Direção da Administração e dos Recursos Humanos" é fixa no template.
+- BD: `docs/sql/declaracao_modelos_darh.sql` (colunas `NUMERO`/`ANO_NUMERO` em `RH_T_DECLARACAO` + textos).

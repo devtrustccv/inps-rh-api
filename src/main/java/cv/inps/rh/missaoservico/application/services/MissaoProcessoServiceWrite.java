@@ -434,9 +434,15 @@ public class MissaoProcessoServiceWrite {
 
   /** Anexo único de um registo: com id actualiza, sem id cria e marca o anterior como eliminado. */
   private void sincronizarAnexo(String referenciaName, Long referenciaId, UUID referenciaUuid, AnexoReqDTO anexo) {
+    DocumentoMapper.anexoPreenchidoOuErro(anexo);
+    sincronizarAnexos(referenciaName, referenciaId, referenciaUuid, List.of(anexo));
+  }
+
+  /** Lista completa dos anexos de um registo: actualiza/cria os que vêm e elimina os que ficaram de fora. */
+  private void sincronizarAnexos(String referenciaName, Long referenciaId, UUID referenciaUuid, List<AnexoReqDTO> anexos) {
     var existentes = new ArrayList<>(documentoRepository.findAllByReferenciaNameAndReferenciaUuid(
         referenciaName, referenciaUuid));
-    var sync = documentoMapper.syncDocumentos(existentes, List.of(anexo),
+    var sync = documentoMapper.syncDocumentos(existentes, anexos,
         referenciaName, referenciaId, referenciaUuid, 1L, null);
     sync.forEach(d -> {
       if (d.getUuid() == null)
@@ -519,7 +525,15 @@ public class MissaoProcessoServiceWrite {
   private static final String TIPO_NOTIF_LOGISTICA_COLAB = "MISSAO_LOGISTICA_COLABORADOR";
 
   /** Linha de logística pedida pelo ecrã, já validada: dados a gravar, colaboradores e anexo. */
-  private record LinhaLogistica(MissaoLogisticaEntity dados, List<MissaoColaboradorEntity> colaboradores, AnexoReqDTO anexo) {}
+  /** anexos: lista completa das faturas da linha; null = não mexer nos documentos. */
+  private record LinhaLogistica(MissaoLogisticaEntity dados, List<MissaoColaboradorEntity> colaboradores, List<AnexoReqDTO> anexos) {}
+
+  /** Spec 4.2: a lista "anexos" (várias faturas) manda; sem ela, o "anexo" único de antes. */
+  private static List<AnexoReqDTO> anexosDaLinha(List<AnexoReqDTO> anexos, AnexoReqDTO anexo) {
+    if (anexos != null)
+      return anexos;
+    return anexo != null ? List.of(anexo) : null;
+  }
 
   /**
    * Logística de um processo — só a secção do seu tipo (bilhete, seguro, alojamento ou ajuda de
@@ -604,7 +618,7 @@ public class MissaoProcessoServiceWrite {
       log.setPrestadorServId(prestadorDaLinha(colabs, prestadorPorColab, "bilhetesPassagem"));
       log.setValorTotal(item.getValor());
       log.setMoeda("CVE");
-      out.add(new LinhaLogistica(log, colabs, item.getAnexo()));
+      out.add(new LinhaLogistica(log, colabs, anexosDaLinha(item.getAnexos(), item.getAnexo())));
     }
     return out;
   }
@@ -630,7 +644,7 @@ public class MissaoProcessoServiceWrite {
       log.setNomeSeguradora(StringUtils.hasText(item.getNomeSeguradora()) ? item.getNomeSeguradora().trim() : seguradora.getNome());
       log.setValorTotal(item.getValor());
       log.setMoeda("CVE");
-      out.add(new LinhaLogistica(log, colabs, item.getAnexo()));
+      out.add(new LinhaLogistica(log, colabs, anexosDaLinha(item.getAnexos(), item.getAnexo())));
     }
     return out;
   }
@@ -681,7 +695,7 @@ public class MissaoProcessoServiceWrite {
       log.setDataInicio(inicio);
       log.setDataFim(fim);
       log.setNrDias(nrDias);
-      out.add(new LinhaLogistica(log, colabs, item.getAnexo()));
+      out.add(new LinhaLogistica(log, colabs, anexosDaLinha(null, item.getAnexo())));
     }
     return out;
   }
@@ -879,9 +893,11 @@ public class MissaoProcessoServiceWrite {
         det.setEstado(ESTADO_INATIVO);
         detsToSave.add(det);
       }
-      for (var doc : documentoRepository.findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_MISSAO_LOGISTICA.name(), orfa.getUuid())) {
-        doc.setEstado(Estado.I);
-        docsToSave.add(doc);
+      for (var ref : List.of(TableName.RH_T_MISSAO_LOGISTICA.name(), MissaoProcessoSupport.REF_DOC_CABIMENTO)) {
+        for (var doc : documentoRepository.findAllByReferenciaNameAndReferenciaUuid(ref, orfa.getUuid())) {
+          doc.setEstado(Estado.I);
+          docsToSave.add(doc);
+        }
       }
     }
 
@@ -905,10 +921,12 @@ public class MissaoProcessoServiceWrite {
     }
 
     for (var entry : destinoPorLinha.entrySet()) {
-      var anexo = entry.getKey().anexo();
+      var anexos = entry.getKey().anexos();
       var log = entry.getValue();
-      if (anexo != null) {
-        sincronizarAnexo(TableName.RH_T_MISSAO_LOGISTICA.name(), log.getId(), log.getUuid(), anexo);
+      if (anexos != null) {
+        // Linha meio preenchida (ficheiro sem tipo) dá 400: descartada, as faturas existentes passavam a E.
+        DocumentoMapper.validarAnexos(anexos);
+        sincronizarAnexos(TableName.RH_T_MISSAO_LOGISTICA.name(), log.getId(), log.getUuid(), anexos);
       }
     }
   }
@@ -1264,8 +1282,11 @@ public class MissaoProcessoServiceWrite {
         }
         linha.setEstadoCabimento(ESTADO_CABIMENTADO);
       }
-      if (item.getAnexo() != null) {
-        sincronizarAnexo(TableName.RH_T_MISSAO_LOGISTICA.name(), linha.getId(), linha.getUuid(), item.getAnexo());
+      // Anexo do cabimento: um por linha, na referência própria (já não toca nas faturas da logística).
+      // Sem id substitui o anterior (não duplica a cada gravação); a linha vazia do ecrã é ignorada.
+      var anexoCab = item.getAnexo();
+      if (anexoCab != null && (anexoCab.getId() != null || DocumentoMapper.anexoPreenchidoOuErro(anexoCab))) {
+        sincronizarAnexo(MissaoProcessoSupport.REF_DOC_CABIMENTO, linha.getId(), linha.getUuid(), anexoCab);
       }
       toSave.add(linha);
     }

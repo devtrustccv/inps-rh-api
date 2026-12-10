@@ -312,3 +312,30 @@ obrigatória quando o Estado é "Cessado".
   "A nova Direção não tem Unidades; não indique a Unidade.".
 
 O ecrã não muda: com uma Direção sem unidades a lista "Unidade (Depois)" vem vazia e basta deixá-la em branco.
+
+## 15. Gestão Laboral — Melhorias de Dezembro (1.1 / 1.2), revisão de 07/12/2026
+
+Base: `/api/v1/funcionarios/{idFuncionario}/relacao-laboral`.
+
+| Mudança | Ação front |
+|---|---|
+| 🔴 **Editar um registo já validado passa por validação** (spec: "esse registo deve passar para validação"). `PUT .../relacao-laboral/{tiprelUuid}` sobre a relação **atual** (estado `A`, sem processamento) já não altera o registo: cria um **pedido de alteração pendente** (novo tiprel `P`, validação `GESTAO_LABORAL` com `tipoAccao = UPDATE`). A resposta traz em `id` o **uuid do pedido** (não o do registo editado) e a mensagem *"Alteração da relação laboral registada para validação."*. Valida-se com o mesmo `PUT .../{uuidDoPedido}/validar`: `NAO` → o registo atual fica como estava; `SIM` → o pedido substitui-o (o editado passa a `I` e sai da lista); `CORRIGIR` + reenvio funcionam como num registo novo | Mostrar a mensagem da resposta. A lista passa a ter a linha do pedido com o badge "Pendente" (o registo atual continua lá até à validação) |
+| Editar um registo `A` que **não é o atual** → 400 *"Só a relação laboral atual pode ser editada…"*. Com outro registo/pedido por validar ou corrigir → 409 *"Existe uma relação laboral por validar ou por corrigir."* | Mostrar o `title` |
+| **Tem Carreira = Não** → o tiprel novo fica sem `CARREIRA_ID` (antes herdava a carreira do anterior) | — |
+| **Detalhe de alterações** (`GET api/v1/funcionarios/validacoes/{id}/detalhes`) passa a vir preenchido nas validações `GESTAO_LABORAL`: tiprel anterior → novo (escalão, cargo, salário, moeda, tipo, datas, obs) e, quando o registo criou linha própria, situação laboral, mobilidade e carreira | Nada a mudar: a grelha do validador já lê este endpoint |
+| **Situação Atual = SIM** ao validar fecha **todas** as carreiras do colaborador com `FLG_PROCESSA=1` e `EST_ACT_ADM=1` (passam a 0), excepto a do registo novo — antes só a do registo anterior, e podia ficar mais do que uma activa | — |
+| Só **CARGO** com **outra Carreira** escolhida: a carreira nova fica com a carreira escolhida (`carreira`) e **sem escalão nem categoria** (os herdados eram da carreira antiga). Antes a carreira escolhida era ignorada | — |
+| `PUT .../relacao-laboral/{tiprelUuid}/situacao` (Editar Situação) num registo **não validado** (`P`/`C`/`I`) → 400 *"Só se edita a situação de uma relação laboral validada…"* | Mostrar a ação só nos registos `A`; mostrar o `title` |
+| 🔴 **Situação Atual = Não é um registo de histórico** (decisão de 07/12, provisória até o negócio confirmar). No `POST .../relacao-laboral` e no `PUT` de um registo `P`/`C`, com `situacaoAtual = 0` a `dataFim` passa a obrigatória → 400 *"Com Situação Atual = Não o registo é histórico: indique a Data Fim."*. Ao validar `SIM`, o registo fica guardado com a sua data fim e **não toca na relação atual**: a relação, a mobilidade, o vencimento e a carreira que estão ativos ficam iguais (antes ficavam 2 mobilidades e 2 vencimentos ativos). A mobilidade do histórico fica `I` com a data fim, como as mobilidades já fechadas. Com Não, a Data Início pode ser anterior à da relação atual (lançar histórico antigo); as datas são responsabilidade do utilizador. Editar a relação **atual** (`A`) para Não → 400 *"A relação laboral atual não pode passar a Situação Atual = Não…"* | Validação só no backend: mostrar o `title` do 400. Opcional: marcar a Data Fim como obrigatória quando Situação Atual = Não |
+
+O detalhe também ficou certo nos reenvios de correção em geral (antes podia sair com os valores do 1.º envio e linhas
+"INICIAL" de salário/moeda vazias). Sem mudança de BD.
+
+## 16. Validar Novo Contrato — falso "tipo de movimento já activo" (10/12/2026)
+
+`PUT .../funcionarios/{idFuncionario}/contratos/{contratoId}` (validar e reenvio de correção).
+
+| Mudança | Ação front |
+|---|---|
+| Colaborador com **mais de um vencimento antigo ativo** do mesmo tipo (ex.: Gestão Laboral mudou o escalão, o vencimento anterior ficou `A` fechado por data) dava 409 *"O tipo de movimento 'Vencimento Pessoal Contratado' já se encontra activo nas remunerações."* ao validar um Novo Contrato. Os movimentos de contratos anteriores deixam de contar: o contrato novo só vê os seus | — |
+| Nova mensagem do 409 de linha repetida (só quando o próprio contrato tem o mesmo tipo duas vezes): *"A remuneração 'X' aparece mais de uma vez neste contrato. Cada tipo só pode ter uma linha: retire a linha repetida (ou altere o valor na que já existe) e grave de novo."* (igual para *"O encargo/desconto 'X'…"*). Aplica-se também à validação do Registo de Colaborador | Mostrar o `title` |

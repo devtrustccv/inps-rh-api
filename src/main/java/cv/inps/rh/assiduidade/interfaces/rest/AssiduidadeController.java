@@ -1170,6 +1170,20 @@ public class AssiduidadeController {
     return queryBus.handle(new GetExportDireitoFeriasQuery(anoReferente, direcaoId));
   }
 
+  @GetMapping(value = "feria/exportar-mapa-dgt", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+  @Operation(
+    summary = "Exportar mapa DGT",
+    description = "Gera o Excel do Mapa DGT a partir da vista RH_V_MAPA_DGT, filtrado pelas ilhas indicadas (ilhaIds = ids da geografia; sem ilhas = todas).",
+    responses = {
+      @ApiResponse(responseCode = "200", content = @Content(mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    }
+  )
+  public ResponseEntity<byte[]> exportarMapaDgt(
+    @RequestParam(value = "ilhaIds", required = false) java.util.List<Long> ilhaIds) {
+
+    return queryBus.handle(new GetExportarMapaDgtQuery(ilhaIds));
+  }
+
   @GetMapping(value = "mapa-feria/exportar", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
   @Operation(
     summary = "Exportar mapa de férias",

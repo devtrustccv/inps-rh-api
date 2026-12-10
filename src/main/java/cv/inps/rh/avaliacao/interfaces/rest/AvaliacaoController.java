@@ -570,4 +570,34 @@ public class AvaliacaoController {
 
   }
 
+   @PostMapping(
+   value = "avaliacao-final"
+  )
+  @Operation(
+    summary = "Registar avaliacao final",
+    description = "Registar avaliacao final",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> registarAvaliacaoFinal(@Valid @RequestBody RegistarAvaliacaoFinalDTO registarAvaliacaoFinalRequest
+    )
+  {
+
+      final var command = new RegistarAvaliacaoFinalCommand(registarAvaliacaoFinalRequest);
+
+      return commandBus.send(command);
+
+  }
+
 }

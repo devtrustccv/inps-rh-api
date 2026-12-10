@@ -194,6 +194,11 @@ public class PedidoDeclaracaoWriteService {
 
         if ("SIM".equalsIgnoreCase(declaracao.getDecisaoRh())) {
             declaracao.setEstado(Estado.A.name());
+            if (declaracao.getNumero() == null) {
+                var ano = LocalDate.now().getYear();
+                declaracao.setAnoNumero(ano);
+                declaracao.setNumero(declaracaoRepository.proximoNumero(ano));
+            }
             if (pedido != null) {
                 pedido.setEtapa("FINALIZADO");
                 pedidoRepository.save(pedido);

@@ -25,6 +25,8 @@ public class MissaoColaboradorResponseDTO  {
   private UUID funUuid;
   private String nomeColaborador;
   private String numDocumento;
+  /** Direção do colaborador na missão (spec 4.1). */
+  private Long institId;
   private String estado;
 
   // Prestador a que o colaborador ficou associado na etapa de emissão de requisição.

@@ -197,7 +197,10 @@ public class DadosContratuaisMapper {
         sr.setTipoSubsidioId(s.getTmId() != null ? s.getTmId().getId() : null);
         sr.setTipoSubsidioDesc(s.getTmId() != null ? s.getTmId().getDescricao() : null);
         sr.setPercentagem(s.getPercentagem() != null ? s.getPercentagem() : BigDecimal.ZERO);
-        sr.setValor(s.getValor() != null ? s.getValor() : BigDecimal.ZERO);
+        // Subsídio por percentagem: o valor está nulo na BD e assim vai (o front calcula-o só para a
+        // remuneração); sem percentagem mantém-se 0 quando vazio.
+        boolean porPercentagem = s.getPercentagem() != null && s.getPercentagem().signum() > 0;
+        sr.setValor(s.getValor() != null ? s.getValor() : (porPercentagem ? null : BigDecimal.ZERO));
         sr.setObservacoes(s.getObs());
         sr.setEstado(s.getEstado() != null ? s.getEstado().getCode() : null);
         sr.setEstadoDesc(s.getEstado() != null ? s.getEstado().getDescription() : null);
