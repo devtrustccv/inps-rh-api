@@ -10,6 +10,7 @@ import cv.inps.rh.shared.application.constants.Estado;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DomainEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.DomainEntityRepository;
 import cv.inps.rh.shared.util.PageMapper;
+import cv.inps.rh.shared.util.PesquisaTexto;
 import jakarta.validation.Validator;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -76,6 +77,7 @@ public class DomainService extends ConfigurationProcess<DomainConfigDTO> {
     var dominio = filters.getOrDefault("dominio", null);
     var valor = filters.getOrDefault("valor", null);
     var descricao = filters.getOrDefault("descricao", null);
+    var referencia = PesquisaTexto.termos(filters.get("referencia"));
     var search = filters.getOrDefault("search", null);
     var status = filters.containsKey("estado")
         ? Estado.valueOf(filters.get("estado"))
@@ -94,12 +96,25 @@ public class DomainService extends ConfigurationProcess<DomainConfigDTO> {
         var normalized = "%" + ConfigurationUtils.normalizeAndSetToLowerCaseText(descricao) + "%";
         predicates.add(cb.like(cb.lower(root.get("descricao")), normalized));
       }
-      if (StringUtils.hasText(search)) {
-        var normalized = "%" + ConfigurationUtils.normalizeAndSetToLowerCaseText(search) + "%";
-        var dominioLike = cb.like(cb.lower(root.get("dominio")), normalized);
-        var valorLike = cb.like(cb.lower(root.get("valor")), normalized);
-        var descricaoLike = cb.like(cb.lower(root.get("descricao")), normalized);
-        predicates.add(cb.or(dominioLike, valorLike, descricaoLike));
+      // Referência: contém cada palavra, sem distinguir maiúsculas nem acentos.
+      if (!referencia.isEmpty()) {
+        var referenciaNorm = PesquisaTexto.normalizar(cb, root.get("referencia"));
+        referencia.forEach(termo ->
+            predicates.add(cb.like(referenciaNorm, PesquisaTexto.contem(termo), PesquisaTexto.ESCAPE)));
+      }
+      // Pesquisa geral: cada palavra tem de aparecer em alguma coluna da lista
+      // (domínio, valor, descrição ou referência), sem distinguir maiúsculas nem acentos.
+      var termos = PesquisaTexto.termos(search);
+      if (!termos.isEmpty()) {
+        var colunas = java.util.stream.Stream.of("dominio", "valor", "descricao", "referencia")
+            .map(c -> PesquisaTexto.normalizar(cb, root.get(c)))
+            .toList();
+        for (var termo : termos) {
+          var padrao = PesquisaTexto.contem(termo);
+          predicates.add(cb.or(colunas.stream()
+              .map(col -> cb.like(col, padrao, PesquisaTexto.ESCAPE))
+              .toArray(jakarta.persistence.criteria.Predicate[]::new)));
+        }
       }
       return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
     };
