@@ -330,3 +330,12 @@ Base: `/api/v1/funcionarios/{idFuncionario}/relacao-laboral`.
 
 O detalhe também ficou certo nos reenvios de correção em geral (antes podia sair com os valores do 1.º envio e linhas
 "INICIAL" de salário/moeda vazias). Sem mudança de BD.
+
+## 16. Validar Novo Contrato — falso "tipo de movimento já activo" (10/12/2026)
+
+`PUT .../funcionarios/{idFuncionario}/contratos/{contratoId}` (validar e reenvio de correção).
+
+| Mudança | Ação front |
+|---|---|
+| Colaborador com **mais de um vencimento antigo ativo** do mesmo tipo (ex.: Gestão Laboral mudou o escalão, o vencimento anterior ficou `A` fechado por data) dava 409 *"O tipo de movimento 'Vencimento Pessoal Contratado' já se encontra activo nas remunerações."* ao validar um Novo Contrato. Os movimentos de contratos anteriores deixam de contar: o contrato novo só vê os seus | — |
+| Nova mensagem do 409 de linha repetida (só quando o próprio contrato tem o mesmo tipo duas vezes): *"A remuneração 'X' aparece mais de uma vez neste contrato. Cada tipo só pode ter uma linha: retire a linha repetida (ou altere o valor na que já existe) e grave de novo."* (igual para *"O encargo/desconto 'X'…"*). Aplica-se também à validação do Registo de Colaborador | Mostrar o `title` |

@@ -96,9 +96,9 @@ public class DefinicaoRemuneracaoMapper {
     for (var e : list) {
       if (e.getEstado() != Estado.A && e.getEstado() != Estado.P) continue;
       if (e.getTmId() != null && !seen.add(e.getTmId().getId())) {
-        var estadoDesc = e.getEstado() == Estado.P ? "pendente de validação" : "activo";
         throw IgrpResponseStatusException.conflict(
-            "O tipo de movimento '" + e.getTmId().getDescricao() + "' já se encontra " + estadoDesc + " nas remunerações.");
+            "A remuneração '" + e.getTmId().getDescricao() + "' aparece mais de uma vez neste contrato. "
+                + "Cada tipo só pode ter uma linha: retire a linha repetida (ou altere o valor na que já existe) e grave de novo.");
       }
     }
   }

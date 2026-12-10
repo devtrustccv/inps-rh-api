@@ -172,6 +172,15 @@ public class ValidarContratoService {
     if (EstadoValidacao.SIM.equals(dto.getValidar())) {
       encerrarEExcluirDefsContratoAnterior(funcionario, tiposRelacionamento);
     }
+    // Nenhum def do contrato NOVO está em 'A' antes da validação (nasce P, ou C na correção): os 'A'
+    // que restam na coleção são histórico de vínculos anteriores — não só do tiprel imediatamente
+    // anterior (ex.: vencimento substituído na Gestão Laboral, fechado por data e mantido 'A', num
+    // tiprel mais antigo do mesmo contrato). Tirá-los da coleção de trabalho evita que o sync os acuse
+    // de duplicados ("já se encontra activo") ou os elimine, que o reconciliar os inative e que o
+    // associarNovos os ligue ao tiprel novo. No NAO nada se exclui (o revert não usa o sync).
+    if (!EstadoValidacao.NAO.equals(dto.getValidar())) {
+      excluirDefsAtivosDaColecao(funcionario);
+    }
 
     // Sincronizacao de subsidios/encargos so faz sentido para vinculos COM salario — e NUNCA numa
     // REJEICAO (NAO): o sync elimina os def existentes que nao vem no DTO, o que numa rejeicao
@@ -313,6 +322,14 @@ public class ValidarContratoService {
    * contrato em vez de reutilizar os do anterior (que de outra forma ficavam ativos e partilhados
    * entre os dois contratos).
    */
+  /** Scoping em memória (lado inverso, sem orphanRemoval): não apaga nem altera nada na BD. */
+  static void excluirDefsAtivosDaColecao(FuncionarioEntity funcionario) {
+    if (funcionario.getDefinicoesRenumeracoes() != null)
+      funcionario.getDefinicoesRenumeracoes().removeIf(r -> r != null && r.getEstado() == Estado.A);
+    if (funcionario.getDefinicoesPagamentos() != null)
+      funcionario.getDefinicoesPagamentos().removeIf(p -> p != null && p.getEstado() == Estado.A);
+  }
+
   private void encerrarEExcluirDefsContratoAnterior(FuncionarioEntity funcionario, TiposRelacionamentoEntity novoTiprel) {
     var antigo = novoTiprel.getTiprelId();
     if (antigo == null) return;
