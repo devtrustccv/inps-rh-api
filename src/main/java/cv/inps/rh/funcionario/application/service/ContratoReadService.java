@@ -14,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,10 +56,22 @@ public class ContratoReadService {
         predicates.add(cb.equal(root.get("vinculoId"), query.getVinculo()));
       }
 
+      // Ordem: estado (Ativo primeiro, depois Pendente, Em correção e Inativo) e depois data de
+      // início, a mais recente primeiro. O Spring tira a ordenação na query de contagem.
+      cq.orderBy(
+          cb.asc(cb.selectCase(root.get("estado"))
+              .when(Estado.A.getCode(), 0)
+              .when(Estado.P.getCode(), 1)
+              .when(Estado.C.getCode(), 2)
+              .otherwise(3)),
+          cb.desc(root.get("dataInicio")),
+          cb.desc(root.get("historicoId")));
+
       return cb.and(predicates.toArray(new Predicate[0]));
     };
 
-    Pageable pageable = PageRequest.of(pageNumber, pageSize, Sort.by(Sort.Direction.DESC, "dataInicio"));
+    // Sem Sort no Pageable: a ordenação é a do orderBy da Specification.
+    Pageable pageable = PageRequest.of(pageNumber, pageSize);
     Page<RhVContratoEntity> page = rhVContratoEntityRepository.findAll(spec, pageable);
 
     // situacaoDesc: traduz o tipo de situação do contrato (domínio TIPO_MOV_LABORAL, com fallback ao código)

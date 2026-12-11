@@ -2,16 +2,15 @@ package cv.inps.rh.processamento.domain.service.processamentosalarial;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import cv.inps.rh.processamento.application.dto.DadosValidacaoDTO;
-import cv.inps.rh.processamento.application.dto.DetalhesProcessamentoDTO;
-import cv.inps.rh.processamento.application.dto.ResumoProcessamentoDTO;
-import cv.inps.rh.processamento.application.dto.WrapperProcessamentoSalarialDTO;
+import cv.inps.rh.processamento.application.dto.*;
 import cv.inps.rh.processamento.application.queries.GetDadosValidacaoQuery;
 import cv.inps.rh.processamento.application.queries.GetDetalhesProcessamentoQuery;
 import cv.inps.rh.processamento.application.queries.GetProcessamentoSalarialQuery;
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
 import cv.inps.rh.processamento.infrastructure.repositories.ProcSalCcPagEntityRepository;
 import cv.inps.rh.processamento.infrastructure.repositories.ProcSalCcRemunEntityRepository;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
+import cv.inps.rh.shared.infrastructure.persistence.repository.ProcessamentoSalarialEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.RhVListaProcessamentoEntityRepository;
 import cv.inps.rh.shared.util.DateFormatter;
 import cv.inps.rh.shared.util.NumberUtils;
@@ -42,6 +41,16 @@ public class ProcessamentoSalarialReadService {
   private final RhVListaProcessamentoEntityRepository listaProcessamentoEntityRepository;
   private final ObjectMapper objectMapper;
   private final DataSource dataSource;
+  private final ProcessamentoSalarialEntityRepository processamentoSalarialEntityRepository;
+  private final CabimentoApi cabimentoApi;
+
+  public EstadoCabimentoDTO getEstadoCabimento(Long procSalId) {
+    var cabimentoId = processamentoSalarialEntityRepository.findByIdOrThrow(procSalId).getCab1Id();
+    if (cabimentoId == null)
+      throw IgrpResponseStatusException.badRequest("O processamento %d não tem cabimento".formatted(procSalId));
+
+    return cabimentoApi.consultarEstado(cabimentoId);
+  }
 
   public WrapperProcessamentoSalarialDTO getProcessamentoSalarial(GetProcessamentoSalarialQuery query) {
 
@@ -127,8 +136,8 @@ public class ProcessamentoSalarialReadService {
     var procId = Long.valueOf(query.getProcSalId());
 
     var detalhes = isPayment ?
-        procSalCcPagEntityRepository.getDetalhesPagamento(query.getTipoMovimento(), procId, query.getIdItemAto()) :
-        procSalCcRemunEntityRepository.getDetalhesRemuneracao(query.getTipoMovimento(), procId, query.getIdItemAto());
+        procSalCcPagEntityRepository.getDetalhesPagamento(query.getTipoMovimento(), procId, query.getIdItemAto(), query.getShortDesc()) :
+        procSalCcRemunEntityRepository.getDetalhesRemuneracao(query.getTipoMovimento(), procId, query.getIdItemAto(), query.getShortDesc());
 
     var format = NumberUtils.spaceDecimalFormat();
     detalhes.forEach(d -> d.setValorFormatado(formatar(format, d.getValor())));

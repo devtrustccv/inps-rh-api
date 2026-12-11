@@ -42,6 +42,10 @@ public interface ProcessamentoSalarialEntityRepository extends
           @Param("userAutorizacao") String userAutorizacao
   );
 
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("UPDATE ProcessamentoSalarialEntity p SET p.cab1Id = NULL WHERE p.id = :id")
+  void limparCabimento(@Param("id") Long id);
+
   List<ProcessamentoSalarialEntity> findByIdInAndEstado(List<Long> ids, String estado);
 }
 

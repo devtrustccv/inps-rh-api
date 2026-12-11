@@ -3,16 +3,14 @@ package cv.inps.rh.processamento.application.commands;
 import cv.igrp.framework.core.domain.CommandHandler;
 import cv.igrp.framework.stereotype.IgrpCommandHandler;
 import cv.inps.rh.processamento.domain.service.SubsidioService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
 
+@Slf4j
 @Component
 public class CalcularSubsidioFeriasCommandHandler implements CommandHandler<CalcularSubsidioFeriasCommand, ResponseEntity<String>> {
-
-  private static final Logger LOGGER = LoggerFactory.getLogger(CalcularSubsidioFeriasCommandHandler.class);
 
   private final SubsidioService subsidioService;
 
@@ -23,7 +21,7 @@ public class CalcularSubsidioFeriasCommandHandler implements CommandHandler<Calc
   @IgrpCommandHandler
   public ResponseEntity<String> handle(CalcularSubsidioFeriasCommand command) {
 
-    LOGGER.debug("CalcularSubsidioFeriasCommand : {}", command);
+    log.debug("CalcularSubsidioFeriasCommand : {}", command);
 
     subsidioService.calcularSubsidioferias(command.getAno());
 

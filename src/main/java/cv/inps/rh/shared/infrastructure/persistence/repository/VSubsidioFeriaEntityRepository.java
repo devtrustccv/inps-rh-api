@@ -40,8 +40,8 @@ public interface VSubsidioFeriaEntityRepository extends JpaRepository<VSubsidioF
       Pageable pageable
   );
 
-  @Procedure(procedureName = "RH_PK_SUBSISIO_NATAL_F_DB.CALCULO_DIAS_FERIA")
-  void calcularDiasFeria(
+  @Procedure(procedureName = "RH_PK_SUBSISIO_NATAL_F_DB.CALCULO_DIAS_FERIA", outputParameterName = "P_MSG_ERRO")
+  String calcularDiasFeria(
       @Param("P_ANO_REFERENTE") String ano,
       @Param("P_USER_REGISTO_ID") Long userId,
       @Param("P_USER_REGISTO_NAME") String username

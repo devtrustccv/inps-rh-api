@@ -191,9 +191,32 @@ public class ProcessoSalarialController {
       @RequestParam(value = "tipoMovimento") String tipoMovimento,
       @RequestParam(value = "procSalId") String procSalId,
       @RequestParam(value = "tipoDetalhe") String tipoDetalhe,
-      @RequestParam(value = "idItemActo") Long idItemActo
+      @RequestParam(value = "idItemActo") Long idItemActo,
+      @RequestParam(value = "shortDesc", required = false) String shortDesc
   ) {
-    final var query = new GetDetalhesProcessamentoQuery(tipoMovimento, procSalId, tipoDetalhe, idItemActo);
+    final var query = new GetDetalhesProcessamentoQuery(tipoMovimento, procSalId, tipoDetalhe, idItemActo, shortDesc);
+
+    return queryBus.handle(query);
+  }
+
+  @GetMapping(value = "{procSalId}/cabimento/estado")
+  @Operation(
+      summary = "Get estado cabimento",
+      description = "Consulta no serviço financeiro a situação do cabimento do processamento e se já está pago",
+      responses = {
+          @ApiResponse(
+              responseCode = "200",
+              content = @Content(
+                  mediaType = "application/json",
+                  schema = @Schema(implementation = EstadoCabimentoDTO.class)
+              )
+          ),
+      }
+  )
+  public ResponseEntity<EstadoCabimentoDTO> getEstadoCabimento(
+      @PathVariable(value = "procSalId") Long procSalId
+  ) {
+    final var query = new GetEstadoCabimentoQuery(procSalId);
 
     return queryBus.handle(query);
   }

@@ -162,6 +162,25 @@ public interface FuncionarioEntityRepository extends
                                  and v.estado <> cv.inps.rh.shared.application.constants.Estado.I))""")
   boolean existeNifAtivo(@org.springframework.data.repository.query.Param("nif") Long nif,
       @org.springframework.data.repository.query.Param("uuid") UUID uuid);
+
+  /**
+   * Dos ids indicados, os cujo registo de colaborador foi REJEITADO (mesma regra de
+   * findRegistoRejeitadoPorDocumento): funcionário em I e todas as validações REGISTO_COLABORADOR em I
+   * (nunca validado). Distingue o rejeitado de um colaborador inativado depois de validado.
+   */
+  @org.springframework.data.jpa.repository.Query("""
+      select f.id from FuncionarioEntity f
+       where f.id in :ids
+         and f.estado = cv.inps.rh.shared.application.constants.Estado.I
+         and exists (select v.id from ValidacaoEntity v
+                      where v.funId = f and v.referenciaName = 'REGISTO_COLABORADOR'
+                        and v.estado = cv.inps.rh.shared.application.constants.Estado.I)
+         and not exists (select v.id from ValidacaoEntity v
+                          where v.funId = f and v.referenciaName = 'REGISTO_COLABORADOR'
+                            and v.estado <> cv.inps.rh.shared.application.constants.Estado.I)""")
+  java.util.List<Long> findIdsRegistoRejeitado(
+      @org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
 }
 
 

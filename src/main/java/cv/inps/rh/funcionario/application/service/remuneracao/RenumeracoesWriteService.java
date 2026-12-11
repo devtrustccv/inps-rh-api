@@ -44,6 +44,12 @@ public class RenumeracoesWriteService {
   private final cv.inps.rh.funcionario.application.service.detalhe.DossierCampos dossierCampos;
   private final TipoRelRemPagEntityRepository tipoRelRemPagEntityRepository;
 
+  private static void aplicarPercentagemOuValor(DefinicaoRemuneracaoEntity e, NovoRemuneracaoRequestDTO r) {
+    boolean porPercentagem = r.getPercentagem() != null && r.getPercentagem().signum() > 0;
+    e.setPercentagem(porPercentagem ? r.getPercentagem() : java.math.BigDecimal.ZERO);
+    e.setValor(porPercentagem ? null : r.getValor());
+  }
+
   public SuccessResponseDTO novoRemuneracao(String funcionarioId, NovoRemuneracaoRequestDTO request) {
     validarRemuneracaoOuPagamento(request);
 
@@ -55,8 +61,8 @@ public class RenumeracoesWriteService {
     garantirDentroDoContrato(tipoRel, request.getDataInicio());
 
     var remuneracao = new DefinicaoRemuneracaoEntity();
-    remuneracao.setPercentagem(request.getPercentagem());
-    remuneracao.setValor(request.getValor());
+    // Por percentagem: grava só a percentagem (valor nulo), não se converte em valor.
+    aplicarPercentagemOuValor(remuneracao, request);
     // Moeda opcional: quando nao vem no pedido assume-se CVE por defeito.
     remuneracao.setMoeda(
         request.getMoeda() != null && !request.getMoeda().isBlank() ? request.getMoeda() : "CVE");
@@ -219,8 +225,7 @@ public class RenumeracoesWriteService {
     remuneracao.setObs(ValidationUtil.trimToNull(request.getObservacao()));
     remuneracao.setDataFim(DateFormatter.stringToLocalDate(request.getDataFim()));
     if (!soDataFimObs) {
-      remuneracao.setValor(request.getValor());
-      remuneracao.setPercentagem(request.getPercentagem());
+      aplicarPercentagemOuValor(remuneracao, request);
       if (request.getMoeda() != null && !request.getMoeda().isBlank()) remuneracao.setMoeda(request.getMoeda());
       remuneracao.setTmId(tipoMovimentoEntityRepository.findByIdOrThrow(request.getMovimentoId()));
       remuneracao.setDataInicio(DateFormatter.stringToLocalDate(request.getDataInicio()));

@@ -1,5 +1,6 @@
 package cv.inps.rh.processamento.domain.service.processamentosalarial;
 
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.ProcessarSalarioApi;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.OperationOutcomeResponse;
 import cv.inps.rh.shared.application.services.IAMUserProfileService;
@@ -63,6 +64,7 @@ class ProcessamentoSalarialWriteServiceCabimentarTest {
         auditorAware,
         mock(IAMUserProfileService.class),
         api,
+        mock(CabimentoApi.class),
         mock(EventPublisher.class),
         new TransactionTemplate(mock(PlatformTransactionManager.class))
     );

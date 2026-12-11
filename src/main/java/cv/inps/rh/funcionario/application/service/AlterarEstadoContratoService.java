@@ -7,6 +7,7 @@ import cv.inps.rh.shared.application.constants.custom.Referencia;
 import cv.inps.rh.shared.application.dto.SuccessResponseDTO;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.models.IdentificadorUnico;
+import cv.inps.rh.shared.util.DateFormatter;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ContratoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.FuncionarioEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.TiposRelacionamentoEntity;
@@ -79,6 +80,10 @@ public class AlterarEstadoContratoService {
     funcionarioRules.garantirSemAcaoLaboralPendente(funcionario.getUuid(), Referencia.CONTRATO); // grupo relação laboral (QA 27/11)
     if (estadoAlvo == Estado.I) {
       validarDesativacao(contrato, tiprel);
+      // Data Fim indicada ao desativar: fecha o contrato e a cadeia nessa data (antes da mudança de
+      // estado, enquanto os subsídios/descontos ainda estão no estado de origem).
+      var dataFim = DateFormatter.stringToLocalDate(command.getAlterarEstadoContrato().getDataFim());
+      if (dataFim != null) aplicarDataFim(contrato, tiprel, dataFim);
     } else {
       validarAtivacao(funcionario, contrato, contratoUuid);
     }
@@ -177,6 +182,30 @@ public class AlterarEstadoContratoService {
     // não o est_act_adm). É de propósito: o est_act_adm=1 fica como breadcrumb do "atual
     // administrativo" e é o que o guard de ATIVAÇÃO usa para saber qual é o contrato a reativar. Na
     // ATIVAÇÃO o transicionarEstado repõe o est_act_adm=1 (garantindo um único histórico ativo).
+  }
+
+  /**
+   * Nova Data Fim do contrato desativado, propagada como na cessação: contrato + histórico atual, vínculo
+   * (tiprel), mobilidade, carreira e os subsídios/descontos ainda em vigor (sem fim ou com fim posterior).
+   */
+  private void aplicarDataFim(ContratoEntity contrato, TiposRelacionamentoEntity tiprel, LocalDate dataFim) {
+    if (contrato.getDataInicio() != null && dataFim.isBefore(contrato.getDataInicio())) {
+      throw IgrpResponseStatusException.badRequest(
+          "A Data Fim não pode ser anterior à Data Início do contrato.");
+    }
+    contrato.setDataFim(dataFim);
+    contratoHistoricoWriteService.fecharPorCessacao(contrato, dataFim);
+    tiprel.setDataFim(dataFim);
+    if (tiprel.getMobId() != null) tiprel.getMobId().setDataFim(dataFim);
+    if (tiprel.getCarreiraId() != null) tiprel.getCarreiraId().setDataFim(dataFim);
+    funcionarioRules.getRemuneracoesAssociados(tiprel.getId()).stream()
+        .filter(r -> (r.getEstado() == Estado.A || r.getEstado() == Estado.P)
+            && (r.getDataFim() == null || r.getDataFim().isAfter(dataFim)))
+        .forEach(r -> r.setDataFim(dataFim));
+    funcionarioRules.getPagamentosDescontosAssociados(tiprel.getId()).stream()
+        .filter(p -> (p.getEstado() == Estado.A || p.getEstado() == Estado.P)
+            && (p.getDataFim() == null || p.getDataFim().isAfter(dataFim)))
+        .forEach(p -> p.setDataFim(dataFim));
   }
 
   private Estado parseEstado(String estado) {

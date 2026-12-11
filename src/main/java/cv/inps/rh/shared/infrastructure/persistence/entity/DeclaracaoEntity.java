@@ -91,5 +91,12 @@ public class DeclaracaoEntity extends AuditEntity {
   @Column(name="uuid")
     private UUID uuid;
 
+  /** Número da declaração (NN de "NN/DARH/ano"), atribuído ao validar SIM; único por {@link #anoNumero}. */
+  @Column(name="numero")
+    private Integer numero;
+
+  @Column(name="ano_numero")
+    private Integer anoNumero;
+
 
 }
