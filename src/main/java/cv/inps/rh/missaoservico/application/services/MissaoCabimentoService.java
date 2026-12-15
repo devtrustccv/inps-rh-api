@@ -6,6 +6,7 @@ import cv.inps.rh.shared.domain.service.cabimento.CabimentoGateway;
 import cv.inps.rh.shared.domain.service.cabimento.LinhaCabimento;
 import cv.inps.rh.shared.infrastructure.persistence.entity.MissaoLogisticaEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.MissaoProcessoEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.MissaoServicoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.repository.MissaoLogisticaDetEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.MissaoLogisticaEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.MissaoProcessoEntityRepository;
@@ -18,10 +19,13 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Cabimento das linhas de logística da missão no financeiro (serviço WSO2, via {@link CabimentoGateway}).
@@ -29,8 +33,11 @@ import java.util.Map;
  * <p>Por agora só a Ajuda de Custo: o tipo de cabimento de Bilhete, Seguro e Alojamento e o centro
  * de custo que exigem ainda não foram definidos — esses processos seguem como até aqui (nº de
  * cabimento manual). Na Ajuda de Custo o beneficiário é o colaborador (pelo NIF) e o serviço escolhe
- * o centro de custo da direcção dele; a data e a referência ficam com o valor por omissão do serviço
- * (a referência é única por tipo, e o nº da missão repetir-se-ia numa missão com vários colaboradores).
+ * o centro de custo da direcção dele; a data fica com o valor por omissão do serviço.
+ *
+ * <p>A referência ({@code numero_mov}) é nossa — ver {@link #referencia}: a que o serviço gera
+ * ({@code AJC-} + 8 caracteres do lote) repete-se em pedidos seguidos e dá ORA-00001
+ * (UK_RH_API_CAB_PEDIDO). Cancelar a missão estorna os cabimentos que o serviço criou.
  *
  * <p>Uma linha cabimentada fica com o CAB_ID e ESTADO_CABIMENTO = CABIMENTADO (o estado no financeiro).
  * Ligado com {@code ENABLE_CABIMENTO_MISSAO=true}; desligado não chama o serviço.
@@ -40,6 +47,9 @@ public class MissaoCabimentoService {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(MissaoCabimentoService.class);
   static final String ESTADO_CABIMENTADO = "CABIMENTADO";
+  static final String ESTADO_ANULADO = "ANULADO";
+  private static final int MAX_MOTIVO_ESTORNO = 100;
+  private static final DateTimeFormatter SUFIXO_REFERENCIA = DateTimeFormatter.ofPattern("ddHHmmss");
   private static final String ESTADO_ATIVO = "A";
   private static final int MAX_LINHAS_LOTE = 50;
 
@@ -129,7 +139,7 @@ public class MissaoCabimentoService {
       var lote = pendentes.subList(i, Math.min(i + MAX_LINHAS_LOTE, pendentes.size()));
       var pedido = lote.stream()
           .map(l -> new LinhaCabimento(l.getValorTotal(), nifs.get(l.getId()), null, null, null, null,
-              descritivo, null, null, null))
+              descritivo, referencia(missao, l), null, null))
           .toList();
 
       var resposta = cabimentoGateway.criar(tipoCabimento, pedido);
@@ -148,6 +158,43 @@ public class MissaoCabimentoService {
       }
       // Gravar logo: o financeiro já tem estes cabimentos, mesmo que o lote seguinte seja recusado.
       missaoLogisticaRepository.saveAllAndFlush(lote);
+    }
+  }
+
+  /**
+   * Referência do cabimento ({@code numero_mov}, única por tipo no financeiro): nº da missão + linha
+   * + dia/hora da tentativa, ex. {@code MIS43/26-319-15093245}. A tentativa entra porque o serviço
+   * regista a referência mesmo quando recusa o pedido — repetir a mesma daria "Referencia ja utilizada".
+   */
+  static String referencia(MissaoServicoEntity missao, MissaoLogisticaEntity linha) {
+    var ano = missao.getAno() != null ? "/" + (missao.getAno() % 100) : "";
+    return "MIS" + missao.getNrMissao() + ano + "-" + linha.getId() + "-" + LocalDateTime.now().format(SUFIXO_REFERENCIA);
+  }
+
+  /**
+   * Cancelamento da missão: estorna no financeiro os cabimentos que o serviço criou (linhas activas
+   * com CAB_ID dos processos cabimentados pelo serviço) e marca-as ANULADO. Uma recusa do serviço
+   * bloqueia o cancelamento (400) — senão o cabimento ficava cativo sem rasto; se o cabimento já
+   * estiver anulado (tentativa anterior que não chegou a gravar), aceita-se.
+   */
+  public void estornarDaMissao(UUID missaoUuid, String motivo) {
+    if (!ativo)
+      return;
+    var linhas = missaoLogisticaRepository.findAllByMissaoServId_Uuid(missaoUuid).stream()
+        .filter(l -> ESTADO_ATIVO.equals(l.getEstado()))
+        .filter(l -> l.getCabId() != null && !ESTADO_ANULADO.equals(l.getEstadoCabimento()))
+        .filter(l -> l.getMissaoProcessoId() != null && cabimentaPeloServico(l.getMissaoProcessoId()))
+        .toList();
+    var motivoEstorno = motivo.length() > MAX_MOTIVO_ESTORNO ? motivo.substring(0, MAX_MOTIVO_ESTORNO) : motivo;
+    for (var linha : linhas) {
+      var resultado = cabimentoGateway.estornar(linha.getCabId(), motivoEstorno);
+      if (!resultado.sucesso() && !ESTADO_ANULADO.equals(cabimentoGateway.consultarEstado(linha.getCabId()).estado())) {
+        throw IgrpResponseStatusException.badRequest("Não foi possível anular o cabimento n.º " + linha.getCabId()
+            + " no serviço financeiro: " + resultado.mensagem() + ". A missão não foi cancelada.");
+      }
+      linha.setEstadoCabimento(ESTADO_ANULADO);
+      missaoLogisticaRepository.saveAndFlush(linha);
+      LOGGER.info("[MISSAO][CABIMENTO] Cabimento {} anulado (cancelamento da missão {})", linha.getCabId(), missaoUuid);
     }
   }
 

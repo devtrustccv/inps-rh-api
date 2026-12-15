@@ -4,6 +4,8 @@ import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.service.cabimento.CabimentoGateway;
 import cv.inps.rh.shared.domain.service.cabimento.LinhaCabimento;
 import cv.inps.rh.shared.domain.service.cabimento.LoteCabimento;
+import cv.inps.rh.shared.domain.service.cabimento.ResultadoCabimento;
+import cv.inps.rh.shared.domain.service.cabimento.EstadoCabimento;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.MissaoLogisticaDetEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.MissaoLogisticaEntityRepository;
@@ -58,7 +60,9 @@ class MissaoCabimentoServiceTest {
         .containsExactly(new BigDecimal("1000"), new BigDecimal("1100.50"));
     assertThat(pedido.getValue().getFirst().descritivo()).isEqualTo("Ajuda de custo de Missão de serviço numero 19/2026");
     assertThat(pedido.getValue().getFirst().ccId()).isNull();
-    assertThat(pedido.getValue().getFirst().numeroMov()).isNull();
+    // Referência nossa (a do serviço repete-se em pedidos seguidos — ORA-00001)
+    assertThat(pedido.getValue()).extracting(LinhaCabimento::numeroMov)
+        .allMatch(r -> r.matches("MIS19/26-[12]-\\d{8}"));
 
     assertThat(l1.getCabId()).isEqualTo(4495842L);
     assertThat(l2.getCabId()).isEqualTo(4495843L);
@@ -105,6 +109,57 @@ class MissaoCabimentoServiceTest {
 
     service(true).cabimentarPendentes(processo("BILHETE_PASSAGEM"));
     service(false).cabimentarPendentes(processo("AJUDA_CUSTO"));
+    verifyNoInteractions(gateway, logisticaRepo);
+  }
+
+  @Test
+  void cancelarEstornaOsCabimentosDoServicoEMarcaAnulado() {
+    var missaoUuid = UUID.randomUUID();
+    var cab = linha(1L, "1000");
+    cab.setCabId(4495867L);
+    cab.setEstadoCabimento("CABIMENTADO");
+    cab.setMissaoProcessoId(processo("AJUDA_CUSTO"));
+    var manual = linha(2L, "500");
+    manual.setCabId(777L);
+    manual.setEstadoCabimento("CABIMENTADO");
+    manual.setMissaoProcessoId(processo("BILHETE_PASSAGEM"));
+    var semCab = linha(3L, "20");
+    semCab.setMissaoProcessoId(processo("AJUDA_CUSTO"));
+    when(logisticaRepo.findAllByMissaoServId_Uuid(missaoUuid)).thenReturn(List.of(cab, manual, semCab));
+    when(gateway.estornar(eq(4495867L), any())).thenReturn(new ResultadoCabimento(true, null));
+
+    service(true).estornarDaMissao(missaoUuid, "x".repeat(150));
+
+    verify(gateway).estornar(4495867L, "x".repeat(100));
+    verify(gateway, never()).estornar(eq(777L), any());
+    assertThat(cab.getEstadoCabimento()).isEqualTo("ANULADO");
+    assertThat(manual.getEstadoCabimento()).isEqualTo("CABIMENTADO");
+  }
+
+  @Test
+  void estornoRecusadoBloqueiaOCancelamentoSalvoSeJaEstiverAnulado() {
+    var missaoUuid = UUID.randomUUID();
+    var cab = linha(1L, "1000");
+    cab.setCabId(10L);
+    cab.setEstadoCabimento("CABIMENTADO");
+    cab.setMissaoProcessoId(processo("AJUDA_CUSTO"));
+    when(logisticaRepo.findAllByMissaoServId_Uuid(missaoUuid)).thenReturn(List.of(cab));
+    when(gateway.estornar(eq(10L), any())).thenReturn(new ResultadoCabimento(false, "reconciliado"));
+    when(gateway.consultarEstado(10L)).thenReturn(new EstadoCabimento(10L, "EM_PAGAMENTO", "N", null, null, null, null));
+
+    assertThatThrownBy(() -> service(true).estornarDaMissao(missaoUuid, "motivo"))
+        .isInstanceOf(IgrpResponseStatusException.class)
+        .hasMessageContaining("reconciliado");
+    assertThat(cab.getEstadoCabimento()).isEqualTo("CABIMENTADO");
+
+    when(gateway.consultarEstado(10L)).thenReturn(new EstadoCabimento(10L, "ANULADO", "N", null, null, null, null));
+    service(true).estornarDaMissao(missaoUuid, "motivo");
+    assertThat(cab.getEstadoCabimento()).isEqualTo("ANULADO");
+  }
+
+  @Test
+  void cancelarComOServicoDesligadoNaoChamaNada() {
+    service(false).estornarDaMissao(UUID.randomUUID(), "motivo");
     verifyNoInteractions(gateway, logisticaRepo);
   }
 

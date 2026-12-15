@@ -41,6 +41,8 @@ Cabimento enquanto a ajuda de custo ainda está na Logística.
 |---|---|
 | **Ajuda de Custo cabimentada automaticamente** no serviço financeiro (WSO2/SIGOF) quando o Director RH dá parecer favorável na Aprovação RH: cada linha (um colaborador) recebe o **`cabId` gerado** e fica `estadoCabimento: "CABIMENTADO"`. Se o serviço recusar ou estiver em baixo, a aprovação **não** é desfeita: a linha fica `cabId: null` e o `NEXT` da Cabimentação volta a tentar — aí uma recusa dá **400** *"O serviço financeiro recusou o cabimento (422): …"* com a mensagem do serviço | No ecrã de Cabimentação da Ajuda de Custo mostrar o `cabId` **só de leitura**; o `NEXT` continua a ser o botão Cabimentar |
 | Na Ajuda de Custo o `cabId` **não se escreve à mão**: enviar um `cabId` diferente do que o `GET` devolve → **400** *"O nº de cabimento de AJUDA_CUSTO é gerado pelo serviço financeiro e não pode ser indicado à mão"*. Reenviar o mesmo valor ou `null` é aceite | Não enviar `cabId` (ou reenviar o do `GET`) |
+| **Cancelar a missão anula os cabimentos** que o serviço criou (estorno no financeiro, motivo = `motivoCancelamento`, cortado a 100 caracteres); as linhas ficam `estadoCabimento: "ANULADO"`. Se o financeiro recusar (ex.: já reconciliado com o banco) → **400** *"Não foi possível anular o cabimento n.º {cabId} no serviço financeiro: {mensagem}. A missão não foi cancelada."* | Mostrar a mensagem; a missão continua activa |
+| Referência do cabimento no financeiro gerada por nós: `MIS{nr}/{aa}-{linha}-{ddHHmmss}` (ex. `MIS43/26-319-15093245`) — a do serviço repetia-se em pedidos seguidos e dava erro 500 | — |
 | Bilhete, Seguro e Alojamento **sem alteração** (nº de cabimento manual): falta definir o tipo de cabimento e o centro de custo | — |
 | Ligado por ambiente com `ENABLE_CABIMENTO_MISSAO=true` (+ `CABIMENTO_BASE_URL`). Desligado, a Ajuda de Custo comporta-se como os outros processos | — |
 
@@ -896,6 +898,7 @@ das requisições — com o nº da missão e o motivo. Os colaboradores que **es
 | Sem `motivoCancelamento` | **400** `motivoCancelamento é obrigatório` |
 | Missão já cancelada | **400** `A missão já está cancelada` |
 | Missão finalizada | **400** `A missão está finalizada e não pode ser cancelada` |
+| Cabimento da Ajuda de Custo que o financeiro não deixa anular (15/12) | **400** `Não foi possível anular o cabimento n.º {cabId} no serviço financeiro: {mensagem}. A missão não foi cancelada.` |
 
 ---
 
