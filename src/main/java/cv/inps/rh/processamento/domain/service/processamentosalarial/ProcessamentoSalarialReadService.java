@@ -6,7 +6,7 @@ import cv.inps.rh.processamento.application.dto.*;
 import cv.inps.rh.processamento.application.queries.GetDadosValidacaoQuery;
 import cv.inps.rh.processamento.application.queries.GetDetalhesProcessamentoQuery;
 import cv.inps.rh.processamento.application.queries.GetProcessamentoSalarialQuery;
-import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
+import cv.inps.rh.shared.domain.service.cabimento.CabimentoGateway;
 import cv.inps.rh.processamento.infrastructure.repositories.ProcSalCcPagEntityRepository;
 import cv.inps.rh.processamento.infrastructure.repositories.ProcSalCcRemunEntityRepository;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
@@ -42,14 +42,16 @@ public class ProcessamentoSalarialReadService {
   private final ObjectMapper objectMapper;
   private final DataSource dataSource;
   private final ProcessamentoSalarialEntityRepository processamentoSalarialEntityRepository;
-  private final CabimentoApi cabimentoApi;
+  private final CabimentoGateway cabimentoApi;
 
   public EstadoCabimentoDTO getEstadoCabimento(Long procSalId) {
     var cabimentoId = processamentoSalarialEntityRepository.findByIdOrThrow(procSalId).getCab1Id();
     if (cabimentoId == null)
       throw IgrpResponseStatusException.badRequest("O processamento %d não tem cabimento".formatted(procSalId));
 
-    return cabimentoApi.consultarEstado(cabimentoId);
+    var e = cabimentoApi.consultarEstado(cabimentoId);
+    return new EstadoCabimentoDTO(e.cabimentoId(), e.estado(), e.pago(), e.valorTotal(), e.valorPago(),
+        e.dataPagamento(), e.mensagem());
   }
 
   public WrapperProcessamentoSalarialDTO getProcessamentoSalarial(GetProcessamentoSalarialQuery query) {
