@@ -66,6 +66,7 @@ public class MissaoProcessoServiceWrite {
   private static final String TIPO_DOC_REQUISICAO = "EMISSAO_REQUISICAO";
 
   private final MissaoProcessoSupport support;
+  private final MissaoCabimentoService missaoCabimentoService;
   private final ParamAjudaCustoService paramAjudaCustoService;
   private final ProcessoEtapaGuard guard;
   private final RequisicaoPdfService requisicaoPdfService;
@@ -1095,18 +1096,17 @@ public class MissaoProcessoServiceWrite {
   }
 
   /**
-   * Cabimento automático pedido pela spec no fim da Aprovação RH. A integração com o SGAL continua sem
-   * contrato (endpoint, payload, origem do nº de cabimento): as linhas seguem para a etapa Cabimento
-   * sem CAB_ID, onde o cabimento é confirmado.
-   *
-   * <p>TODO: para integrar, obter do financeiro/SGAL: o endpoint de cabimento aplicável a uma linha de
-   * RH_T_MISSAO_LOGISTICA; o contrato do payload (1 cabimento por tipo de serviço, individual por
-   * colaborador na ajuda de custo); o campo da resposta com o CAB_ID; e a direcção (somos nós a chamar
-   * o SGAL, ou é o SGAL a escrever o CAB_ID). O único precedente, {@code ProcessarSalarioApi#processarCabimento},
-   * recebe {@code p_proc_sal_id} e não devolve nº de cabimento — não serve aqui.
+   * Cabimento automático pedido pela spec no fim da Aprovação RH, no serviço financeiro (ver
+   * {@link MissaoCabimentoService}). Só a Ajuda de Custo por agora; os outros processos seguem para a
+   * etapa Cabimento sem CAB_ID, como até aqui.
    */
   private void gerarCabimentoAutomatico(MissaoProcessoEntity processo) {
-    LOGGER.warn("Integração SGAL pendente: cabimento automático não gerado para o processo {}", processo.getUuid());
+    if (missaoCabimentoService.cabimentaPeloServico(processo)) {
+      missaoCabimentoService.cabimentarAposAprovacao(processo);
+    } else {
+      LOGGER.info("Cabimento automático não disponível para o processo {} ({}): nº de cabimento na etapa Cabimento",
+          processo.getUuid(), processo.getTipoProcesso());
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1249,6 +1249,13 @@ public class MissaoProcessoServiceWrite {
           "O cabimento só pode ser confirmado com o processo na etapa CABIMENTO (etapa actual: " + processo.getEtapa() + ")");
     }
 
+    // Cabimento pelo serviço financeiro: ao confirmar, cabimenta as linhas que o automático da
+    // Aprovação RH não conseguiu (recusa ou serviço em baixo) — aqui uma recusa bloqueia (400).
+    var peloServico = missaoCabimentoService.cabimentaPeloServico(processo);
+    if (avancar && peloServico) {
+      missaoCabimentoService.cabimentarPendentes(processo);
+    }
+
     var linhas = linhasAtivas(processo);
     var porUuid = new HashMap<UUID, MissaoLogisticaEntity>();
     linhas.forEach(l -> porUuid.put(l.getUuid(), l));
@@ -1271,6 +1278,10 @@ public class MissaoProcessoServiceWrite {
         linha.setCabId(null);
       }
       if (cabId != null && !Objects.equals(cabId, linha.getCabId())) {
+        if (peloServico) {
+          throw IgrpResponseStatusException.badRequest("O nº de cabimento de " + processo.getTipoProcesso()
+              + " é gerado pelo serviço financeiro e não pode ser indicado à mão");
+        }
         if (ESTADO_AUTORIZADO.equals(linha.getEstadoCabimento())) {
           throw IgrpResponseStatusException.badRequest("A linha " + linha.getUuid() + " já foi autorizada e o nº de cabimento não pode mudar");
         }

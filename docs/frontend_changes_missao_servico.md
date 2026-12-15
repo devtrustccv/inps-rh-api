@@ -35,6 +35,15 @@ Cabimento enquanto a ajuda de custo ainda está na Logística.
 4. `AUTORIZACAO` é agora uma **etapa própria**. Acabou o artifício de distinguir Cabimentação de
    Autorização pelo `estadoCabimento`.
 
+### Alterações de 2026-12-15 — cabimento da Ajuda de Custo no serviço financeiro
+
+| Alteração | Impacto no front-end |
+|---|---|
+| **Ajuda de Custo cabimentada automaticamente** no serviço financeiro (WSO2/SIGOF) quando o Director RH dá parecer favorável na Aprovação RH: cada linha (um colaborador) recebe o **`cabId` gerado** e fica `estadoCabimento: "CABIMENTADO"`. Se o serviço recusar ou estiver em baixo, a aprovação **não** é desfeita: a linha fica `cabId: null` e o `NEXT` da Cabimentação volta a tentar — aí uma recusa dá **400** *"O serviço financeiro recusou o cabimento (422): …"* com a mensagem do serviço | No ecrã de Cabimentação da Ajuda de Custo mostrar o `cabId` **só de leitura**; o `NEXT` continua a ser o botão Cabimentar |
+| Na Ajuda de Custo o `cabId` **não se escreve à mão**: enviar um `cabId` diferente do que o `GET` devolve → **400** *"O nº de cabimento de AJUDA_CUSTO é gerado pelo serviço financeiro e não pode ser indicado à mão"*. Reenviar o mesmo valor ou `null` é aceite | Não enviar `cabId` (ou reenviar o do `GET`) |
+| Bilhete, Seguro e Alojamento **sem alteração** (nº de cabimento manual): falta definir o tipo de cabimento e o centro de custo | — |
+| Ligado por ambiente com `ENABLE_CABIMENTO_MISSAO=true` (+ `CABIMENTO_BASE_URL`). Desligado, a Ajuda de Custo comporta-se como os outros processos | — |
+
 ### Alterações de 2026-12-07 — revisão das Melhorias de Dezembro (4.1 / 4.2)
 
 | Alteração | Impacto no front-end |
@@ -690,7 +699,8 @@ São **etapas distintas** com a mesma estrutura de resposta — já não se dist
 **Erros:** `Faltam cabimentar {n} linha(s) do processo`, linha que não pertence ao processo, e
 alterar o `cabId` de uma linha já autorizada.
 
-> **`cabId` continua `null`** — a integração com o SGAL ainda não existe. Acabou a autorização
+> **Ajuda de Custo:** o `cabId` vem do serviço financeiro, gerado no fim da Aprovação RH (ver §1,
+> alterações de 2026-12-15). **Restantes processos:** o `cabId` continua manual. Acabou a autorização
 > parcial: o `NEXT` exige todas as linhas. **Desde 22/10 `cabId: 0` é ignorado** (era gravado e
 > parecia um número de cabimento); enviar `null` quando não é preenchido.
 
@@ -893,7 +903,7 @@ das requisições — com o nº da missão e o motivo. Os colaboradores que **es
 
 | Tema | Situação |
 |---|---|
-| `cabId` (SGAL) | Não gerado — integração por definir (sem endpoint nem contrato). As linhas ficam `CABIMENTADO` com `cabId: null` |
+| `cabId` (financeiro) | Gerado só na **Ajuda de Custo** (desde 15/12). Bilhete/Seguro/Alojamento: falta o tipo de cabimento e o centro de custo — `cabId` manual. A Autorização continua só local (o serviço exige o utilizador SIGOF de quem autoriza) |
 | `valorDiario` | A base vem do cliente, sem validação. A tabela de preços da ajuda de custo nunca foi especificada |
 | Pesquisa de entidades | `entidades/ativos?nome=&limite=` (máx. 200; sem `nome` só as primeiras 50) — ver transversal §10 |
 | Identidade do utilizador | `executadoPor` grava `anonymousUser` em desenvolvimento; sem bloqueio por perfil nesta fase |
