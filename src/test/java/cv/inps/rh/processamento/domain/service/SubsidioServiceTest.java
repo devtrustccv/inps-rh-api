@@ -6,12 +6,7 @@ import cv.inps.rh.shared.config.ApplicationAuditorAware;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.FuncionarioEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.SubsidioEntity;
-import cv.inps.rh.shared.infrastructure.persistence.repository.FuncionarioEntityRepository;
-import cv.inps.rh.shared.infrastructure.persistence.repository.SubsidioEntityRepository;
-import cv.inps.rh.shared.infrastructure.persistence.repository.VSubsidioFeriaEntityRepository;
-import cv.inps.rh.shared.infrastructure.persistence.repository.VSubsidioFeriasDetailEntityRepository;
-import cv.inps.rh.shared.infrastructure.persistence.repository.VSubsidioNatalEntityRepository;
-import cv.inps.rh.shared.infrastructure.persistence.repository.ValidacaoEntityRepository;
+import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,11 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /** Um subsídio processado (FLG_ATIVO_INACTIVO = PR) só pode ser consultado. */
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +54,7 @@ class SubsidioServiceTest {
     s.setFun(mock(FuncionarioEntity.class));
     lenient().when(subsidioRepository.findById(ID)).thenReturn(Optional.of(s));
     lenient().when(subsidioRepository.findNatalByIdIn(anyList())).thenReturn(List.of(s));
+    lenient().when(subsidioRepository.findFeriasByIdIn(anyList())).thenReturn(List.of(s));
     return s;
   }
 
@@ -113,7 +105,7 @@ class SubsidioServiceTest {
     var s = subsidio("A", "A");
     service.alterarEstadoSubsisioferias(ID);
     assertThat(s.getFlgAtivoInactivo()).isEqualTo("I");
-    verify(subsidioRepository).save(s);
+    verify(subsidioRepository).saveAll(List.of(s));
   }
 
   @Test
@@ -122,5 +114,19 @@ class SubsidioServiceTest {
     when(auditor.getCurrentSubjectName()).thenReturn("teste");
     assertThat(service.validarSubsidioNatal(List.of(ID))).isEqualTo(1);
     assertThat(s.getEstado()).isEqualTo("A");
+  }
+
+  @Test
+  void calcularFeriasDevolveErroDoProcedure() {
+    when(feriaRepository.calcularDiasFeria(any(), any(), any())).thenReturn("Erro no cálculo");
+    assertThatThrownBy(() -> service.calcularSubsidioferias(2026))
+        .isInstanceOf(IgrpResponseStatusException.class)
+        .hasMessageContaining("Erro no cálculo");
+  }
+
+  @Test
+  void calcularFeriasSemErroConclui() {
+    service.calcularSubsidioferias(2026);
+    verify(feriaRepository).calcularDiasFeria(any(), any(), any());
   }
 }

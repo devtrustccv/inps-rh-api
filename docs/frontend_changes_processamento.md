@@ -1,6 +1,6 @@
 # Processamento Salarial — alterações de API para o front-end
 
-**Última actualização:** 2026-11-26 · **Base dos endpoints:** sem `api/v1` (`/processamento-salarial`, `/pesquisa`,
+**Última actualização:** 2026-12-10 · **Base dos endpoints:** sem `api/v1` (`/processamento-salarial`, `/pesquisa`,
 `/fos`)
 
 Changelog das alterações feitas ao backend do Processamento Salarial. Cada secção diz o que mudou no
@@ -98,6 +98,11 @@ Cada linha de `content[]` traz `valorFormatado` (mesmo formato: `1234567` → `"
 
 **Ação front:** mostrar `valorFormatado` na coluna Valor do Detalhe.
 
+Novo parâmetro opcional **`shortDesc`** (10/12/2026): filtra o detalhe pela descrição curta da linha. Sem ele, o
+resultado é o de antes.
+
+**Ação front:** ao abrir o detalhe, enviar o `shortDesc` da linha do Resumo.
+
 ---
 
 ## 3. Importação de Movimentos — validar com o id da lista e decisão única (25/11/2026)
@@ -180,3 +185,42 @@ lá com `referenciaName = "IMPORTACAO_MOVIMENTO"`, `referenciaId` = `codigo`, `i
 ### Fora desta alteração
 Os campos "??" da spec para o desconto (`RHB_ID`, `REFERENCIA`, `NM_ENTIDADE`, `NU_CONTA`, `NIB`, `ENT_ID`)
 ficam vazios até serem definidos.
+
+---
+
+## 4. Cabimento — eliminar, autorizar e consultar estado no serviço financeiro (10/12/2026)
+
+Com a integração ligada (`ENABLE_CABIMENTATION=true`), eliminar e autorizar o cabimento passam a actuar
+também no SIGOF. Se o serviço financeiro recusar, o estado do processamento não muda.
+
+### `POST /processamento-salarial/processamento-acao`
+
+- **`ELIMINAR_CABIMENTO`**: o campo `observacao` passa a ser **obrigatório** (motivo do estorno, até 100 caracteres).
+- **`AUTORIZAR`**: o pedido não muda. O utilizador tem de ter id do SIGOF e permissão para autorizar.
+- Com vários processamentos, cada um é gravado à parte: em caso de erro, os anteriores ficam feitos.
+  Recarregar a lista também depois de um erro.
+
+| Caso                                          | Resposta                                                          |
+|-----------------------------------------------|-------------------------------------------------------------------|
+| Motivo em falta ou com mais de 100 caracteres | 400 *"Para eliminar o cabimento indique o motivo na Observação…"* |
+| Serviço financeiro recusa                     | 400 com a mensagem do serviço                                     |
+| Serviço financeiro indisponível               | 502                                                               |
+
+### `GET /processamento-salarial/{id}/cabimento/estado` (novo)
+
+```json
+{
+  "cabimentoId": 4494603,
+  "estado": "PAGO",
+  "pago": "S",
+  "valorTotal": 1000,
+  "valorPago": 1000,
+  "dataPagamento": "2026-12-04T14:30:00",
+  "mensagem": "…"
+}
+```
+
+- `pago`: `S` pago, `P` pago parcialmente, `E` emitido, `N` não pago.
+- `estado`: `CABIMENTADO`, `AUTORIZADO`, `EM_PAGAMENTO`, `EMITIDO`, `PAGO_PARCIAL`, `PAGO`, `NEGADO`,
+  `SEM_PAGAMENTO` ou `ANULADO`.
+- Processamento sem cabimento → 400.

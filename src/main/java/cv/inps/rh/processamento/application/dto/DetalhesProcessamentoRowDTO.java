@@ -27,6 +27,8 @@ public class DetalhesProcessamentoRowDTO {
 
   private String descricao;
 
+  private String shortDesc;
+
   private String valorFormatado;
 
 }

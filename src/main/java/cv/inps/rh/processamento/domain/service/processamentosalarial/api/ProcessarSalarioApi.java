@@ -1,6 +1,8 @@
 package cv.inps.rh.processamento.domain.service.processamentosalarial.api;
 
-import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.*;
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.OperationOutcomeResponse;
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.ProcessarCabimentoRequest;
+import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.RequestHeader;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,12 +21,6 @@ public class ProcessarSalarioApi {
 
   @Value("${processamento-salarial.base.url}/processa_cabimento")
   private String processarCabimentoUrl;
-
-  @Value("${processamento-salarial.base.url}/autoriza_processo_salario")
-  private String autorizarUrl;
-
-  @Value("${processamento-salarial.base.url}/trata_estorno_cabimento")
-  private String extornarCabimentoUrl;
 
   @Value("${processamento-salarial.token}")
   private String token;
@@ -48,47 +44,6 @@ public class ProcessarSalarioApi {
 
     return restTemplate.exchange(
         processarCabimentoUrl,
-        HttpMethod.POST,
-        new HttpEntity<>(request, jsonHeaders()),
-        OperationOutcomeResponse.class
-    ).getBody();
-  }
-
-  public OperationOutcomeResponse autorizarSalario(String codigoCabimento, String visa) {
-
-    var autorizaProcessoSalario = new AutorizaSalarioRequest.AutorizaProcessoSalario(
-        codigoCabimento,
-        visa,                // SIM ou NAO
-        "Autorizar Salário",
-        "IP",
-        "AUTET0001",
-        "123456789"
-    );
-    var requestBody = new AutorizaSalarioRequest.RequestBody(autorizaProcessoSalario);
-    var operationRequest = new AutorizaSalarioRequest.OperationRequest(new RequestHeader(), requestBody);
-    var request = new AutorizaSalarioRequest(operationRequest);
-
-    log.debug("AutorizarSalario Request: {}", request);
-
-    return restTemplate.exchange(
-        autorizarUrl,
-        HttpMethod.POST,
-        new HttpEntity<>(request, jsonHeaders()),
-        OperationOutcomeResponse.class
-    ).getBody();
-  }
-
-  public OperationOutcomeResponse extornarCabimento(String codigo) {
-
-    var trataEstorno = new EstornoCabimentoRequest.TrataEstornoCabimento("", codigo);
-    var requestBody = new EstornoCabimentoRequest.RequestBody(trataEstorno);
-    var operationRequest = new EstornoCabimentoRequest.OperationRequest(new RequestHeader(), requestBody);
-    var request = new EstornoCabimentoRequest(operationRequest);
-
-    log.debug("Extornar cabimento Request: {}", request);
-
-    return restTemplate.exchange(
-        extornarCabimentoUrl,
         HttpMethod.POST,
         new HttpEntity<>(request, jsonHeaders()),
         OperationOutcomeResponse.class

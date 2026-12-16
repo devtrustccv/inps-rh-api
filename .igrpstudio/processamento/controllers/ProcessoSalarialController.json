@@ -270,6 +270,11 @@
           "type": "long",
           "name": "idItemActo",
           "isRequired": true
+        },
+        {
+          "type": "string",
+          "name": "shortDesc",
+          "isRequired": false
         }
       ]
     },
@@ -546,6 +551,34 @@
         {
           "name": "aumentoSalarialId",
           "type": "string",
+          "isRequired": true
+        }
+      ]
+    },
+    {
+      "actionName": "getEstadoCabimento",
+      "path": "{procSalId}/cabimento/estado",
+      "method": "GET",
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "EstadoCabimento",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "none",
+                "module": "processamento"
+              }
+            }
+          }
+        }
+      },
+      "pathVariables": [
+        {
+          "name": "procSalId",
+          "type": "long",
           "isRequired": true
         }
       ]

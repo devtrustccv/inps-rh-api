@@ -26,7 +26,10 @@ public interface RhVMobilidadeEntityRepository extends
         AND (:tipoSituacao IS NULL OR TIPO_SITUACAO = :tipoSituacao)
         AND (:dataInicio IS NULL OR DATA_INICIO >= :dataInicio)
         AND (:dataFim IS NULL OR DATA_FIM <= :dataFim)
-      ORDER BY DATA_INICIO DESC
+      ORDER BY CASE NVL((SELECT M.ESTADO FROM RH_T_MOBILIDADE M
+                         WHERE M.ID = MOB_ID AND M.ESTADO IN ('A', 'P', 'C')), ESTADO)
+                 WHEN 'A' THEN 0 WHEN 'P' THEN 1 WHEN 'C' THEN 2 ELSE 3 END,
+               DATA_INICIO DESC, MOB_ID DESC
       """, countQuery = """
       SELECT COUNT(*) FROM RH_V_MOBILIDADE
       WHERE FUN_UUID = :funUuid

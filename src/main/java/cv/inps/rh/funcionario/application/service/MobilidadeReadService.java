@@ -57,7 +57,8 @@ public class MobilidadeReadService {
     LocalDate dataFim = StringUtils.hasText(query.getDataFim())
         ? DateFormatter.stringToLocalDate(query.getDataFim()) : null;
 
-    // A ordenação (DATA_INICIO DESC) já vem no ORDER BY da native query da vista.
+    // A ordenação vem no ORDER BY da native query: estado mostrado (o da tabela quando é A/P/C, senão o
+    // da vista — o mesmo que se sobrepõe abaixo), Ativo primeiro, e depois DATA_INICIO DESC.
     Pageable pageable = PageRequest.of(pageNumber, pageSize);
     Page<RhVMobilidadeEntity> page = rhVMobilidadeEntityRepository.findByFunUuidWithFilters(
         idFuncionario, estados, tipoSituacao, dataInicio, dataFim, pageable);

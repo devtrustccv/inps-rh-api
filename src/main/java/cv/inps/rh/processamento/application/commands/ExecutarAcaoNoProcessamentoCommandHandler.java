@@ -41,7 +41,8 @@ public class ExecutarAcaoNoProcessamentoCommandHandler implements CommandHandler
       case VALIDAR -> service.validar(ids, command.getProcessamentoactionrequest().tipoValidacao(),
           command.getProcessamentoactionrequest().validar(), command.getProcessamentoactionrequest().observacao());
       case CABIMENTAR -> service.cabimentar(ids);
-      case ELIMINAR_CABIMENTO -> service.eliminarCabimento(ids);
+      case ELIMINAR_CABIMENTO ->
+          service.eliminarCabimento(ids, command.getProcessamentoactionrequest().observacao());
       case AUTORIZAR -> service.autorizar(ids);
       case RETROCEDER -> service.retroceder(ids);
       default -> throw new IllegalArgumentException("Invalid option");

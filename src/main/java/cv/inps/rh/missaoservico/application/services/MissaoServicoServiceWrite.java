@@ -53,6 +53,7 @@ public class MissaoServicoServiceWrite {
 
   private static final String TIPO_NOTIF_CANCELAMENTO = "MISSAO_CANCELAMENTO";
 
+  private final MissaoCabimentoService missaoCabimentoService;
   private final MissaoServicoEntityRepository missaoServicoRepository;
   private final MissaoColaboradorEntityRepository missaoColaboradorRepository;
   private final MissaoPrestadorEntityRepository missaoPrestadorRepository;
@@ -235,6 +236,8 @@ public class MissaoServicoServiceWrite {
     }
     // Decide-se antes de inactivar: depende da etapa dos processos, não do seu estado
     var notificar = deveNotificarCancelamento(missao);
+    // Primeiro o financeiro: se o estorno for recusado, a missão não é cancelada.
+    missaoCabimentoService.estornarDaMissao(missaoUuid, dto.getMotivoCancelamento().trim());
 
     missao.setMotivoCancelamento(dto != null ? dto.getMotivoCancelamento() : null);
     missao.setEstado(ESTADO_INATIVO);

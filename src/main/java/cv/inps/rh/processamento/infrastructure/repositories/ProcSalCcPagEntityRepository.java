@@ -61,17 +61,20 @@ public interface ProcSalCcPagEntityRepository extends
               e.relacao,
               e.valor,
               e.descricao,
+              e.shortDesc,
               null
           )
           FROM ProcSalCcPagEntity e
           WHERE e.tipo = :tipoMovimento
                 AND e.procSalId = :procId
+                AND (:shortDesc IS NULL OR e.shortDesc = :shortDesc)
                 AND (:idItemAto IS NULL OR e.itemActo = :idItemAto)
       """)
   List<DetalhesProcessamentoRowDTO> getDetalhesPagamento(
       @Param("tipoMovimento") String tipoMovimento,
       @Param("procId") Long procSalId,
-      @Param("idItemAto") Long idItemAto
+      @Param("idItemAto") Long idItemAto,
+      @Param("shortDesc") String shortDesc
   );
 
   List<ProcSalCcPagEntity> findByProcSalId(Long procFuncId);

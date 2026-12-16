@@ -174,6 +174,29 @@ public class GestaoRelacaoLaboralService {
     if (rel.getEstado() == Estado.A)
       return proporAlteracao(rel, dto, funcionario);
 
+    aplicarEdicao(rel, dto, funcionario);
+
+    String mensagem = "Relação laboral actualizada.";
+    ValidacaoEntity validacaoAberta = null;
+    if (rel.getEstado() == Estado.C) {
+      validacaoAberta = funcionarioRules.reabrirParaValidacao(rel.getUuid(), Referencia.GESTAO_LABORAL);
+      rel.setEstado(Estado.P);
+      validacaoEntityRepository.save(validacaoAberta);
+      mensagem = "Correção reenviada para validação.";
+    } else if (rel.getEstado() == Estado.P) {
+      validacaoAberta = validacaoDe(rel, Estado.P).orElse(null);
+    }
+    tiposRelacionamentoEntityRepository.save(rel);
+    if (validacaoAberta != null) congelarDetalhe(validacaoAberta, rel);
+    return new SuccessResponseDTO(true, rel.getUuid().toString(), mensagem, List.of());
+  }
+
+  /**
+   * Aplica os dados do formulário a um registo pendente (P/C) — os campos dos seus tipos, datas,
+   * observação, situação atual e salário —, com as mesmas regras do registo. Usado ao editar e ao
+   * validar com SIM (o validador pode corrigir os campos antes de aprovar).
+   */
+  private void aplicarEdicao(TiposRelacionamentoEntity rel, RelacaoLaboralReqDTO dto, FuncionarioEntity funcionario) {
     var anterior = rel.getTiprelId();
     var tipos = tiposDoRegisto(rel);
     var dataInicioAntiga = rel.getDataInicio();
@@ -193,20 +216,6 @@ public class GestaoRelacaoLaboralService {
       rel.setMoeda(moeda(dto));
       editarVencimento(rel, funcionario, salarioNovo, dto, estadoNovas, dataInicioAntiga);
     }
-
-    String mensagem = "Relação laboral actualizada.";
-    ValidacaoEntity validacaoAberta = null;
-    if (rel.getEstado() == Estado.C) {
-      validacaoAberta = funcionarioRules.reabrirParaValidacao(rel.getUuid(), Referencia.GESTAO_LABORAL);
-      rel.setEstado(Estado.P);
-      validacaoEntityRepository.save(validacaoAberta);
-      mensagem = "Correção reenviada para validação.";
-    } else if (rel.getEstado() == Estado.P) {
-      validacaoAberta = validacaoDe(rel, Estado.P).orElse(null);
-    }
-    tiposRelacionamentoEntityRepository.save(rel);
-    if (validacaoAberta != null) congelarDetalhe(validacaoAberta, rel);
-    return new SuccessResponseDTO(true, rel.getUuid().toString(), mensagem, List.of());
   }
 
   /**
@@ -323,6 +332,14 @@ public class GestaoRelacaoLaboralService {
     var validacao = validacaoDe(pendente, Estado.P).orElse(null);
     // Pedido de alteração: o pendente substitui o registo de onde foi clonado (o TIPREL_ID dele).
     boolean alteracao = validacao != null && TipoAcao.UPDATE.name().equals(validacao.getTipoAccao());
+
+    // SIM: na validação os campos são editáveis com as regras do registo; grava-se o que o validador
+    // deixou no formulário antes de aprovar (sem dados do formulário — só a decisão — fica como está).
+    if (EstadoValidacao.SIM.equals(decisao) && dto.getDataInicio() != null) {
+      aplicarEdicao(pendente, dto, funcionario);
+      tiposRelacionamentoEntityRepository.save(pendente);
+      if (validacao != null) congelarDetalhe(validacao, pendente);
+    }
 
     var sit = pendente.getSituacLaboralId();
     var mob = pendente.getMobId();
