@@ -85,6 +85,12 @@ public class EliminacaoValidacaoService {
     return validacao;
   }
 
+  /** Pedidos de eliminação por decidir de uma referência, para as listas marcarem esses registos. */
+  public List<ValidacaoEntity> pendentes(Referencia referencia) {
+    return validacaoEntityRepository
+        .findAllByReferenciaNameAndTipoAccaoAndEstado(referencia.name(), TipoAcao.DELETE.name(), Estado.P);
+  }
+
   /** Decisão do validador sobre um pedido de eliminação: SIM elimina o registo, NAO mantém-no. */
   @Transactional
   public SuccessResponseDTO validar(String idValidacao, String validar, String obs) {

@@ -23,8 +23,9 @@ import cv.inps.rh.shared.application.services.EmailService;
 import cv.inps.rh.shared.domain.service.NotificacaoDestinatarioResolver;
 import cv.inps.rh.shared.domain.service.NotificacaoDispatchService;
 import cv.inps.rh.shared.domain.service.SaldoLockService;
-import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
-import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
 import cv.inps.rh.assiduidade.application.commands.EnviarDireitoFeriasCommand;
 import lombok.RequiredArgsConstructor;
 import org.flywaydb.core.internal.util.CollectionsUtils;
@@ -46,7 +47,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class FeriaWriteService implements EliminacaoPorValidacao {
+public class FeriaWriteService implements EliminacaoRegisto {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(FeriaWriteService.class);
 
@@ -72,7 +73,8 @@ public class FeriaWriteService implements EliminacaoPorValidacao {
   private final NotificacaoDispatchService notificacaoDispatchService;
   private final NotificacaoDestinatarioResolver destinatarioResolver;
   private final SaldoLockService saldoLockService;
-  private final PedidoEliminacaoService pedidoEliminacaoService;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
   private final cv.inps.rh.shared.infrastructure.persistence.repository.FeriasEntityRepository feriasEntityRepository;
 
 
@@ -369,7 +371,7 @@ public class FeriaWriteService implements EliminacaoPorValidacao {
       throw IgrpResponseStatusException.badRequest(
           "Pedido de férias devolvido para correção: corrija e reenvie-o pelo formulário de validação.");
     if (ferias.getPedidoId() != null)
-      pedidoEliminacaoService.garantirSemPendente(ferias.getPedidoId().getUuid(), Referencia.FERIA);
+      eliminacaoValidacaoService.garantirSemEliminacaoPendente(ferias.getPedidoId().getUuid(), Referencia.FERIA);
 
     var funcionario = ferias.getFunId();
 
@@ -707,17 +709,18 @@ public class FeriaWriteService implements EliminacaoPorValidacao {
 
     garantirFeriasEliminaveis(ferias);
     var pedido = ferias.getPedidoId();
-    pedidoEliminacaoService.garantirSemPendente(pedido.getUuid(), Referencia.FERIA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(pedido.getUuid(), Referencia.FERIA);
 
     if (ferias.getEstado() == Estado.P || ferias.getEstado() == Estado.C) {
       eliminarFeriasAgora(ferias);
-      return PedidoEliminacaoService.resposta(true, pedido.getUuid(), null);
+      return EliminacaoResposta.de(true, pedido.getUuid(), null);
     }
 
     var tiprel = funcionarioRules.getTipoRelacionamentoAtual(ferias.getFunId().getUuid());
-    var validacao = pedidoEliminacaoService.pedir(
-        ferias.getFunId(), tiprel, Referencia.FERIA, pedido.getId(), pedido.getUuid());
-    return PedidoEliminacaoService.resposta(false, pedido.getUuid(), validacao);
+    var validacao = eliminacaoValidacaoService.pedir(
+        ferias.getFunId(), tiprel, Referencia.FERIA, pedido.getId(), pedido.getUuid(),
+        AssiduidadeCampos.T_FERIAS_GOZADAS, assiduidadeCampos.ferias(), ferias);
+    return EliminacaoResposta.de(false, pedido.getUuid(), validacao);
   }
 
   @Override

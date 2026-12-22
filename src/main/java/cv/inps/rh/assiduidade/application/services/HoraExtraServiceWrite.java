@@ -17,8 +17,9 @@ import cv.inps.rh.shared.application.constants.custom.TableName;
 import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.service.OrdemServicoWriteService;
-import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
-import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.TimeUtils;
@@ -41,7 +42,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class HoraExtraServiceWrite implements EliminacaoPorValidacao {
+public class HoraExtraServiceWrite implements EliminacaoRegisto {
 
   /** RH_ASSIDUIDADE_SINTESE_DIARIA.FORMA — registo criado à mão pelo RH (igual à falta). */
   private static final String FORMA_MANUAL = "MANUAL";
@@ -61,7 +62,8 @@ public class HoraExtraServiceWrite implements EliminacaoPorValidacao {
   private final DocumentoMapper documentoMapper;
   private final OrdemServicoWriteService ordemServicoWriteService;
   private final JdbcTemplate jdbcTemplate;
-  private final PedidoEliminacaoService pedidoEliminacaoService;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
 
   @Transactional
   public Map<String, ?> marcarHoraExtra(MarcarHoraExtraCommand command) {
@@ -579,18 +581,19 @@ public class HoraExtraServiceWrite implements EliminacaoPorValidacao {
 
     var linhas = linhasVivas(pedido);
     garantirEliminavel(pedido, linhas);
-    pedidoEliminacaoService.garantirSemPendente(pedido.getUuid(), Referencia.HORA_EXTRA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(pedido.getUuid(), Referencia.HORA_EXTRA);
 
     if (Estado.P.name().equals(pedido.getEstado()) || Estado.C.name().equals(pedido.getEstado())) {
       eliminarAgora(pedido, linhas);
-      return PedidoEliminacaoService.resposta(true, pedido.getUuid(), null);
+      return EliminacaoResposta.de(true, pedido.getUuid(), null);
     }
 
     var tiprel = linhas.getFirst().getTiprelId();
     var funcionario = pedido.getFunId() != null ? pedido.getFunId() : (tiprel != null ? tiprel.getFunId() : null);
-    var validacao = pedidoEliminacaoService.pedir(
-        funcionario, tiprel, Referencia.HORA_EXTRA, pedido.getId(), pedido.getUuid());
-    return PedidoEliminacaoService.resposta(false, pedido.getUuid(), validacao);
+    var validacao = eliminacaoValidacaoService.pedir(
+        funcionario, tiprel, Referencia.HORA_EXTRA, pedido.getId(), pedido.getUuid(),
+        AssiduidadeCampos.T_PEDIDO, assiduidadeCampos.pedido(), pedido);
+    return EliminacaoResposta.de(false, pedido.getUuid(), validacao);
   }
 
   @Override

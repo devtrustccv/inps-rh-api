@@ -14,8 +14,10 @@ import cv.inps.rh.shared.application.constants.custom.Referencia;
 import cv.inps.rh.shared.application.constants.custom.TableName;
 import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
-import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
-import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
+import cv.inps.rh.assiduidade.application.services.AssiduidadeCampos;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.ValidationUtil;
@@ -36,7 +38,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class BaixaMedicaServiceWrite implements EliminacaoPorValidacao {
+public class BaixaMedicaServiceWrite implements EliminacaoRegisto {
 
   private final FuncionarioEntityRepository funcionarioRepository;
   private final FuncionarioRules funcionarioRules;
@@ -51,7 +53,8 @@ public class BaixaMedicaServiceWrite implements EliminacaoPorValidacao {
   private final DocumentoMapper documentoMapper;
   private final DadosContratuaisMapper dadosContratuaisMapper;
   private final JdbcTemplate jdbcTemplate;
-  private final PedidoEliminacaoService pedidoEliminacaoService;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
 
   // ----------------------------------------------------------------
   // Preview: calcula sem gravar
@@ -417,18 +420,19 @@ public class BaixaMedicaServiceWrite implements EliminacaoPorValidacao {
     var abono = abonosRepository.findByUuidOrThrow(UUID.fromString(abonoId));
 
     garantirEliminavel(abono);
-    pedidoEliminacaoService.garantirSemPendente(abono.getUuid(), Referencia.BAIXA_MEDICA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(abono.getUuid(), Referencia.BAIXA_MEDICA);
 
     if (abono.getEstado() == Estado.P || abono.getEstado() == Estado.C) {
       eliminarAgora(abono);
-      return PedidoEliminacaoService.resposta(true, abono.getUuid(), null);
+      return EliminacaoResposta.de(true, abono.getUuid(), null);
     }
 
     var funcionario = abono.getFunId();
     var tiprel = funcionario != null ? funcionarioRules.getTipoRelacionamentoAtual(funcionario.getUuid()) : null;
-    var validacao = pedidoEliminacaoService.pedir(
-        funcionario, tiprel, Referencia.BAIXA_MEDICA, abono.getId(), abono.getUuid());
-    return PedidoEliminacaoService.resposta(false, abono.getUuid(), validacao);
+    var validacao = eliminacaoValidacaoService.pedir(
+        funcionario, tiprel, Referencia.BAIXA_MEDICA, abono.getId(), abono.getUuid(),
+        AssiduidadeCampos.T_ABONOS_BENEFICIOS, assiduidadeCampos.licenca(), abono);
+    return EliminacaoResposta.de(false, abono.getUuid(), validacao);
   }
 
   @Override

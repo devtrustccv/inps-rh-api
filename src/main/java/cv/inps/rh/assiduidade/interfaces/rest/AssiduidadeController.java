@@ -1222,36 +1222,6 @@ public class AssiduidadeController {
 
   }
 
-   @PutMapping(
-   value = "eliminacao/{validacaoId}"
-  )
-  @Operation(
-    summary = "Decidir eliminacao",
-    description = "Decidir eliminacao",
-    responses = {
-      @ApiResponse(
-          responseCode = "200",
-
-          content = @Content(
-              mediaType = "application/json",
-              schema = @Schema(
-                  implementation = String.class,
-                  type = "String")
-          )
-      )
-    }
-  )
-
-   public ResponseEntity<Map<String, ?>> decidirEliminacao(@Valid @RequestBody DecisaoEliminacaoDTO decidirEliminacaoRequest
-    , @PathVariable(value = "validacaoId") String validacaoId)
-  {
-
-      final var command = new DecidirEliminacaoCommand(decidirEliminacaoRequest, validacaoId);
-
-      return commandBus.send(command);
-
-  }
-
    @GetMapping(
    value = "eliminacao/pendentes"
   )

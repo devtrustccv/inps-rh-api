@@ -16,8 +16,9 @@ import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.service.OrdemServicoWriteService;
 import cv.inps.rh.shared.domain.service.SaldoLockService;
-import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
-import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.TimeUtils;
@@ -31,7 +32,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class DispensaWriteService implements EliminacaoPorValidacao {
+public class DispensaWriteService implements EliminacaoRegisto {
 
   private final DispensaEntityRepository dispensaRepository;
   private final PedidoEntityRepository pedidoRepository;
@@ -47,7 +48,8 @@ public class DispensaWriteService implements EliminacaoPorValidacao {
   private final DispensaHorasService dispensaHorasService;
   private final OrdemServicoWriteService ordemServicoWriteService;
   private final SaldoLockService saldoLockService;
-  private final PedidoEliminacaoService pedidoEliminacaoService;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
 
 
 
@@ -166,7 +168,7 @@ public class DispensaWriteService implements EliminacaoPorValidacao {
             "Dispensa não encontrada para esse pedido",
             command.getPedidoId()));
 
-    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(dispensa.getUuid(), Referencia.DISPENSA);
 
     var pedido = dispensa.getPedidoId();
     if (pedido == null)
@@ -288,7 +290,7 @@ public class DispensaWriteService implements EliminacaoPorValidacao {
         .orElseThrow(() -> IgrpResponseStatusException.notFound("Dispensa nao encontrada",
             command.getDispensaId()));
 
-    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(dispensa.getUuid(), Referencia.DISPENSA);
 
     var pedido = dispensa.getPedidoId();
     if (pedido == null)
@@ -387,17 +389,18 @@ public class DispensaWriteService implements EliminacaoPorValidacao {
             command.getDispensaId()));
 
     garantirEliminavel(dispensa);
-    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(dispensa.getUuid(), Referencia.DISPENSA);
 
     if (dispensa.getEstado() == Estado.P || dispensa.getEstado() == Estado.C) {
       eliminarAgora(dispensa);
-      return PedidoEliminacaoService.resposta(true, dispensa.getUuid(), null);
+      return EliminacaoResposta.de(true, dispensa.getUuid(), null);
     }
 
     var funcionario = dispensa.getPedidoId() != null ? dispensa.getPedidoId().getFunId() : null;
-    var pedido = pedidoEliminacaoService.pedir(
-        funcionario, dispensa.getTiprelId(), Referencia.DISPENSA, dispensa.getId(), dispensa.getUuid());
-    return PedidoEliminacaoService.resposta(false, dispensa.getUuid(), pedido);
+    var pedido = eliminacaoValidacaoService.pedir(
+        funcionario, dispensa.getTiprelId(), Referencia.DISPENSA, dispensa.getId(), dispensa.getUuid(),
+        AssiduidadeCampos.T_DISPENSA, assiduidadeCampos.dispensa(), dispensa);
+    return EliminacaoResposta.de(false, dispensa.getUuid(), pedido);
   }
 
   @Override
