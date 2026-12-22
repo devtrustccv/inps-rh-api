@@ -43,6 +43,7 @@ public class RenumeracoesWriteService {
   private final cv.inps.rh.shared.application.detalhe.DetalheAlteracoes detalheAlteracoes;
   private final cv.inps.rh.funcionario.application.service.detalhe.DossierCampos dossierCampos;
   private final TipoRelRemPagEntityRepository tipoRelRemPagEntityRepository;
+  private final cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService eliminacaoValidacaoService;
 
   private static void aplicarPercentagemOuValor(DefinicaoRemuneracaoEntity e, NovoRemuneracaoRequestDTO r) {
     boolean porPercentagem = r.getPercentagem() != null && r.getPercentagem().signum() > 0;
@@ -190,6 +191,7 @@ public class RenumeracoesWriteService {
     var data = command.getValidarremuneracaorequest();
 
     var remuneracao = definicaoRemuneracaoEntityRepository.findByUuidOrThrow(UUID.fromString(command.getRemuneracaoId()));
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(remuneracao.getUuid(), Referencia.RENDIMENTO);
 
     // CORRIGIR (checker devolve ao maker): rendimento pendente P -> C e validação P -> C, SEM aplicar
     // payload. O maker corrige e reenvia por este mesmo endpoint com validacao=null (C -> P). Âncora =
@@ -269,6 +271,7 @@ public class RenumeracoesWriteService {
     var data = command.getValidarpagamentorequest();
 
     var pagamento = defPagamentoEntityRepository.findByUuidOrThrow(UUID.fromString(command.getPagamentoId()));
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(pagamento.getUuid(), Referencia.DESCONTO);
 
     // CORRIGIR (checker devolve ao maker): desconto pendente P -> C e validação P -> C, SEM aplicar
     // payload. O maker corrige e reenvia por este mesmo endpoint com validacao=null (C -> P). Âncora =
