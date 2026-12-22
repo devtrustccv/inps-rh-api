@@ -399,4 +399,34 @@ public class MissaoController {
 
   }
 
+   @DeleteMapping(
+   value = "{id}"
+  )
+  @Operation(
+    summary = "Eliminar missao servico",
+    description = "Eliminar missao servico",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> eliminarMissaoServico(
+    @PathVariable(value = "id") String id)
+  {
+
+      final var command = new EliminarMissaoServicoCommand(id);
+
+      return commandBus.send(command);
+
+  }
+
 }
