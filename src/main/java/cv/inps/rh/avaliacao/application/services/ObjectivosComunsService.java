@@ -2,7 +2,9 @@ package cv.inps.rh.avaliacao.application.services;
 
 import cv.inps.rh.avaliacao.application.dto.AvaliacaoObjectivosComunsDTO;
 import cv.inps.rh.avaliacao.application.dto.BlocoObjectivosComunsDTO;
+import cv.inps.rh.avaliacao.application.dto.EdicaoObjectivosComunsDTO;
 import cv.inps.rh.avaliacao.application.dto.LinhaAvaliacaoComumDTO;
+import cv.inps.rh.avaliacao.application.dto.LinhaEdicaoComumDTO;
 import cv.inps.rh.avaliacao.application.dto.LinhaObjectivoComumDTO;
 import cv.inps.rh.avaliacao.application.dto.ObjectivosComunsAnoDTO;
 import cv.inps.rh.avaliacao.application.dto.ObjectivosComunsDTO;
@@ -92,12 +94,16 @@ public class ObjectivosComunsService {
                     Collectors.toList())));
 
     var rotulos = periodoService.descricoesDosPeriodos();
+    var comDefinicaoIndividual = anos.isEmpty()
+        ? java.util.Set.<Integer>of()
+        : new HashSet<>(avaliacaoRepository.findAnosComDefinicaoIndividual(anos));
 
     var response = new WrapperListaObjectivosComunsDTO();
     PageMapper.fillPagination(page, response);
     response.setContent(anos.stream().map(a -> {
       var linha = new ObjectivosComunsAnoDTO();
       linha.setAno(a);
+      linha.setTemDefinicaoIndividual(comDefinicaoIndividual.contains(a));
       linha.setPeriodos(ordenarPeriodos(a, periodosPorAno.getOrDefault(a, List.of())).stream()
           .map(p -> new PeriodoAvaliadoDTO(p, rotulos.getOrDefault(p, p)))
           .toList());
@@ -295,6 +301,112 @@ public class ObjectivosComunsService {
     var avd = avdPorId.get(o.getAvaliacaoObj().getId());
     var onde = avd.getInstitId() != null ? " da direção " + avd.getInstitId().getNome() : " do INPS";
     return "objectivo " + o.getNumeroOrdem() + onde;
+  }
+
+  // ------------------------------------------------------------ edição / eliminação
+
+  /**
+   * "Editar" (spec transações): altera Objectivo, KPI e Meta das linhas dos objectivos comuns do
+   * ano. Só enquanto não houver definição de objectivos individual nesse ano — depois disso os
+   * objectivos comuns já foram copiados para as definições dos colaboradores.
+   */
+  @Transactional
+  public SuccessResponseDTO editar(Integer ano, EdicaoObjectivosComunsDTO dto) {
+    garantirSemDefinicaoIndividual(ano, "editar");
+    var comuns = comunsDoAno(ano);
+
+    var instituicao = dto != null && dto.getInstituicao() != null ? dto.getInstituicao() : List.<LinhaEdicaoComumDTO>of();
+    var direcoes = dto != null && dto.getDirecoes() != null ? dto.getDirecoes() : List.<LinhaEdicaoComumDTO>of();
+    if (instituicao.isEmpty() && direcoes.isEmpty()) {
+      throw IgrpResponseStatusException.badRequest(
+          "Não foi enviada nenhuma linha de objectivo para editar.");
+    }
+
+    var avdPorId = comuns.stream().collect(Collectors.toMap(AvaliacaoEntity::getId, Function.identity()));
+    var objectivoPorUuid = objectivosAtivos(List.copyOf(avdPorId.keySet())).stream()
+        .filter(o -> o.getUuid() != null)
+        .collect(Collectors.toMap(AvaliacaoObjectivoEntity::getUuid, Function.identity()));
+
+    // Resolve e valida tudo antes de escrever.
+    var aGravar = new LinkedHashMap<AvaliacaoObjectivoEntity, LinhaEdicaoComumDTO>();
+    var vistos = new HashSet<UUID>();
+    resolverLinhasEdicao(instituicao, true, ano, avdPorId, objectivoPorUuid, vistos, aGravar);
+    resolverLinhasEdicao(direcoes, false, ano, avdPorId, objectivoPorUuid, vistos, aGravar);
+
+    aGravar.forEach((o, l) -> {
+      o.setObjectivos(l.getObjectivo());
+      o.setKpi(l.getKpi());
+      o.setMeta(l.getMeta());
+    });
+    objectivoRepository.saveAll(aGravar.keySet());
+
+    var resposta = new SuccessResponseDTO();
+    resposta.setSucesso(true);
+    resposta.setId(String.valueOf(ano));
+    resposta.setMensagem("Objectivos comuns de " + ano + " actualizados (" + aGravar.size() + " objectivo(s)).");
+    return resposta;
+  }
+
+  /**
+   * "Eliminar" (spec transações): elimina os objectivos comuns do ano — a avaliação do INPS e as
+   * das direções e os seus objectivos passam a ESTADO = 'E'. As medições já gravadas ficam, mas
+   * deixam de aparecer porque as listas ignoram as avaliações eliminadas. Mesma regra do editar:
+   * só sem definição de objectivos individual no ano.
+   */
+  @Transactional
+  public SuccessResponseDTO eliminar(Integer ano) {
+    garantirSemDefinicaoIndividual(ano, "eliminar");
+    var comuns = comunsDoAno(ano);
+
+    var objectivos = objectivosAtivos(comuns.stream().map(AvaliacaoEntity::getId).toList());
+    objectivos.forEach(o -> o.setEstado(ESTADO_ELIMINADO));
+    objectivoRepository.saveAll(objectivos);
+    comuns.forEach(a -> a.setEstado(ESTADO_ELIMINADO));
+    avaliacaoRepository.saveAll(comuns);
+
+    var resposta = new SuccessResponseDTO();
+    resposta.setSucesso(true);
+    resposta.setId(String.valueOf(ano));
+    resposta.setMensagem("Objectivos comuns de " + ano + " eliminados (" + comuns.size() + " registo(s), "
+        + objectivos.size() + " objectivo(s)).");
+    return resposta;
+  }
+
+  private void garantirSemDefinicaoIndividual(Integer ano, String accao) {
+    if (!avaliacaoRepository.findAnosComDefinicaoIndividual(List.of(ano)).isEmpty()) {
+      throw IgrpResponseStatusException.badRequest(
+          "Não é possível " + accao + " os objectivos comuns de " + ano
+              + ": já existe definição de objectivos individual nesse ano.");
+    }
+  }
+
+  /** Como {@link #resolverLinhas}, para as linhas da edição. */
+  private void resolverLinhasEdicao(
+      List<LinhaEdicaoComumDTO> linhas, boolean blocoInstituicao, Integer ano,
+      Map<Long, AvaliacaoEntity> avdPorId, Map<UUID, AvaliacaoObjectivoEntity> objectivoPorUuid,
+      HashSet<UUID> vistos, Map<AvaliacaoObjectivoEntity, LinhaEdicaoComumDTO> aGravar) {
+
+    var bloco = blocoInstituicao ? "instituicao" : "direcoes";
+    for (var l : linhas) {
+      if (l == null || l.getId() == null) {
+        throw IgrpResponseStatusException.badRequest("Linha sem id em " + bloco + ".");
+      }
+      if (!vistos.add(l.getId())) {
+        throw IgrpResponseStatusException.badRequest("O objectivo " + l.getId() + " vem repetido no pedido.");
+      }
+      var objectivo = objectivoPorUuid.get(l.getId());
+      if (objectivo == null) {
+        throw IgrpResponseStatusException.badRequest(
+            "O objectivo " + l.getId() + " não pertence aos objectivos comuns do ano " + ano + ".");
+      }
+      var avd = avdPorId.get(objectivo.getAvaliacaoObj().getId());
+      if (eInps(avd) != blocoInstituicao) {
+        throw IgrpResponseStatusException.badRequest(
+            "O objectivo " + l.getId() + " é de abrangência " + avd.getAbrangencia()
+                + " e não pertence ao bloco " + bloco + ".");
+      }
+      aGravar.put(objectivo, l);
+    }
   }
 
   // ------------------------------------------------------------------ comum

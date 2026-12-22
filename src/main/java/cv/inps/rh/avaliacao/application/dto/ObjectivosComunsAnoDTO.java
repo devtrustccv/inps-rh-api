@@ -19,6 +19,13 @@ import java.util.List;
 public class ObjectivosComunsAnoDTO {
 
   private Integer ano;
+
+  /**
+   * Já há definição de objectivos individual neste ano? Enquanto não houver, os objectivos
+   * comuns do ano podem ser editados e eliminados.
+   */
+  private boolean temDefinicaoIndividual;
+
   private List<PeriodoAvaliadoDTO> periodos = new ArrayList<>();
 
 }
