@@ -7,6 +7,7 @@ import cv.igrp.framework.core.domain.CommandBus;
 import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.configuracao.application.commands.CreateManualFuncaoCommand;
+import cv.inps.rh.configuracao.application.commands.DeleteManualFuncaoCommand;
 import cv.inps.rh.configuracao.application.commands.UpdateManualFuncaoCommand;
 import cv.inps.rh.configuracao.application.dto.ManualFuncaoRequestDTO;
 import cv.inps.rh.configuracao.application.dto.ManualFuncaoResponseDTO;
@@ -162,6 +163,35 @@ public class ManualFuncaoController {
   {
 
       final var command = new UpdateManualFuncaoCommand(updateManualFuncaoRequest, id);
+
+      return commandBus.send(command);
+
+  }
+
+  @DeleteMapping(
+   value = "avaliacao-desempenho/manual-funcao/{id}"
+  )
+  @Operation(
+    summary = "Delete manual funcao",
+    description = "Delete manual funcao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> deleteManualFuncao(@PathVariable String id)
+  {
+
+      final var command = new DeleteManualFuncaoCommand(id);
 
       return commandBus.send(command);
 

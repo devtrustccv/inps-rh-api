@@ -29,6 +29,7 @@ import java.util.UUID;
 public class ManualFuncaoService {
 
   private static final String ESTADO_ATIVO = "A";
+  private static final String ESTADO_ELIMINADO = "E";
 
   private final ParamManualFuncaoEntityRepository manualRepository;
   private final DirecaoEntityRepository instituicaoRepository;
@@ -135,8 +136,7 @@ public class ManualFuncaoService {
   @Transactional(readOnly = true)
   public ManualFuncaoResponseDTO obter(String id) {
     var uuid = parseUuid(id);
-    var entity = manualRepository.findByUuid(uuid)
-        .orElseThrow(() -> IgrpResponseStatusException.notFound("ParamManualFuncaoEntity not found for id: " + uuid));
+    var entity = manualAtivo(uuid);
     return mapper.toResponse(entity);
   }
 
@@ -145,8 +145,8 @@ public class ManualFuncaoService {
     var uuid = parseUuid(command.getId());
     var dto = command.getManualfuncaorequest();
 
-    var entity = manualRepository.findByUuid(uuid)
-        .orElseThrow(() -> IgrpResponseStatusException.notFound("ParamManualFuncaoEntity not found for id: " + uuid));
+    // Um manual eliminado não volta pela edição (antes o estado era reposto a A aqui).
+    var entity = manualAtivo(uuid);
 
     entity.setDescricao(dto.getDescricao());
     entity.setInstitId(instituicaoRepository.findByIdOrThrow(dto.getInstitId()));
@@ -179,6 +179,26 @@ public class ManualFuncaoService {
     manualRepository.save(entity);
 
     return ResponseEntity.ok(Map.of("id", entity.getUuid()));
+  }
+
+  /**
+   * Eliminar (folha de transações, Parametrização / Manual de Funções). Nenhuma tabela aponta para o
+   * manual: a avaliação procura-o pela direção e carreira/cargo e só considera os ativos. Por isso a
+   * eliminação é lógica (estado E), como nas outras listas com estado, e o manual sai logo das
+   * pesquisas e da ficha de avaliação.
+   */
+  @Transactional
+  public ResponseEntity<Map<String, ?>> eliminar(String id) {
+    var entity = manualAtivo(parseUuid(id));
+    entity.setEstado(ESTADO_ELIMINADO);
+    manualRepository.save(entity);
+    return ResponseEntity.ok(Map.of("id", entity.getUuid(), "mensagem", "Manual de funções eliminado."));
+  }
+
+  private ParamManualFuncaoEntity manualAtivo(UUID uuid) {
+    return manualRepository.findByUuid(uuid)
+        .filter(m -> !ESTADO_ELIMINADO.equals(m.getEstado()))
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Manual de funções não encontrado."));
   }
 
   private UUID parseUuid(String raw) {
