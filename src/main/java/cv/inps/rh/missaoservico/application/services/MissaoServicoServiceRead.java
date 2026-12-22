@@ -37,6 +37,7 @@ public class MissaoServicoServiceRead {
 
   private static final String ESTADO_ATIVO = "A";
   private static final String ESTADO_INATIVO = "I";
+  private static final String ESTADO_ELIMINADO = "E";
 
   private final MissaoServicoEntityRepository missaoServicoRepository;
   private final AuthenticatedUserHelper authenticatedUserHelper;
@@ -49,6 +50,7 @@ public class MissaoServicoServiceRead {
   private final MissaoColaboradorEntityRepository missaoColaboradorRepository;
   private final MissaoRequisicaoEntityRepository missaoRequisicaoRepository;
   private final MissaoProcessoEntityRepository missaoProcessoRepository;
+  private final PercursoProcessoMissao percurso;
 
   @Transactional(readOnly = true)
   public ResponseEntity<MissaoPagamentoResponseDTO> getPagamento(GetMissaoServicoPagamentoQuery query) {
@@ -207,6 +209,8 @@ public class MissaoServicoServiceRead {
     final var ano = anoFiltro;
     Specification<cv.inps.rh.shared.infrastructure.persistence.entity.MissaoServicoEntity> spec = (root, q, cb) -> {
       var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
+      // Missões eliminadas (estado "E") saem da lista
+      predicates.add(cb.notEqual(root.get("estado"), ESTADO_ELIMINADO));
       if (nrMissao != null) {
         predicates.add(cb.equal(root.get("nrMissao"), nrMissao));
       }
@@ -270,6 +274,7 @@ public class MissaoServicoServiceRead {
     }
 
     var content = new ArrayList<MissaoServicoResumoDTO>();
+    var inicioPorTipo = new HashMap<String, Optional<EtapaProcesso>>();
     for (var m : missoes) {
       if (m == null)
         continue;
@@ -297,6 +302,8 @@ public class MissaoServicoServiceRead {
       dto.setEtapaDesc(etapaEnum != null ? etapaEnum.getDescricao() : resolveEtapaLista(etapaAtrasada));
       dto.setEstado(estado.estado());
       dto.setEstadoDesc(estado.estadoDesc());
+      dto.setPodeEliminar(!"FINALIZADO".equals(m.getEstado())
+          && !percurso.missaoIniciada(m, processosDaMissao, inicioPorTipo));
       dto.setSituacao(situacao.estado());
       dto.setSituacaoDesc(situacao.estadoDesc());
       dto.setValorAC(sums.get("AJUDA_CUSTO"));

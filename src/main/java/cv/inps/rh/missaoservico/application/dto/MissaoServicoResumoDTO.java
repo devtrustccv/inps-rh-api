@@ -32,9 +32,13 @@ public class MissaoServicoResumoDTO  {
   private LocalDate dataMissao;           // dataInicio
   private LocalDate dataInicio;           // MS-002: período da missão
   private LocalDate dataFim;
-  // Estado do registo: "A" (activa) | "I" (cancelada) — RH_T_MISSAO_SERVICO.ESTADO
+  // Estado do registo: "A" (activa) | "I" (cancelada) | "FINALIZADO" — RH_T_MISSAO_SERVICO.ESTADO
+  // ("E" = eliminada não chega à lista)
   private String estado;
   private String estadoDesc;              // "Activo" | "Cancelado"
+
+  // Ação "Eliminar": nenhum processo saiu da primeira etapa e a missão não está finalizada
+  private Boolean podeEliminar;
 
   // Situação do processo, derivada da etapa: o que falta fazer
   private String situacao;                // PENDENTE_REQUISICAO | PENDENTE_FATURA | POR_PAGAR | PAGO
