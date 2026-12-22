@@ -543,22 +543,22 @@ public class GestaoRelacaoLaboralService implements EliminacaoRegisto {
       throw IgrpResponseStatusException.badRequest("Esta relação laboral já não está ativa e não pode ser eliminada.");
     garantirEliminavel(rel);
 
-    var anterior = rel.getTiprelId();
+    // Só sai o que nenhuma outra relação laboral usa (a anterior, ou uma feita a seguir, mesmo inativa).
     var sit = rel.getSituacLaboralId();
-    if (sit != null && (anterior == null || anterior.getSituacLaboralId() == null
-        || !Objects.equals(anterior.getSituacLaboralId().getId(), sit.getId()))) {
+    if (sit != null && !tiposRelacionamentoEntityRepository
+        .existsBySituacLaboralId_IdAndIdNotAndEstadoNot(sit.getId(), rel.getId(), Estado.E)) {
       sit.setEstado(Estado.E);
       situacaoLaboralEntityRepository.save(sit);
     }
     var mob = rel.getMobId();
-    if (mob != null && (anterior == null || anterior.getMobId() == null
-        || !Objects.equals(anterior.getMobId().getId(), mob.getId()))) {
+    if (mob != null && !tiposRelacionamentoEntityRepository
+        .existsByMobId_IdAndIdNotAndEstadoNot(mob.getId(), rel.getId(), Estado.E)) {
       mob.setEstado(Estado.E);
       mobilidadeEntityRepository.save(mob);
     }
     var carreira = rel.getCarreiraId();
-    if (carreira != null && (anterior == null || anterior.getCarreiraId() == null
-        || !Objects.equals(anterior.getCarreiraId().getId(), carreira.getId()))) {
+    if (carreira != null && !tiposRelacionamentoEntityRepository
+        .existsByCarreiraId_IdAndIdNotAndEstadoNot(carreira.getId(), rel.getId(), Estado.E)) {
       carreira.setEstado(Estado.E);
       carreiraEntityRepository.save(carreira);
     }
