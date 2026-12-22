@@ -9,6 +9,7 @@ import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.funcionario.application.commands.AlterarEscalaoCargoCommand;
 import cv.inps.rh.funcionario.application.commands.AtualizarRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.EditarSituacaoLaboralCommand;
+import cv.inps.rh.funcionario.application.commands.EliminarRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.NovaRelacaoLaboralCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarEscalaoCargoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarRelacaoLaboralCommand;
@@ -386,4 +387,34 @@ public class HistoricoLaboralController {
 
   }
 
+   @DeleteMapping(
+   value = "{idFuncionario}/relacao-laboral/{tiprelUuid}"
+  )
+  @Operation(
+    summary = "Eliminar relacao laboral",
+    description = "Eliminar relacao laboral",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          description = "",
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<SuccessResponseDTO> eliminarRelacaoLaboral(
+    @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "tiprelUuid") String tiprelUuid)
+  {
+
+      final var command = new EliminarRelacaoLaboralCommand(idFuncionario, tiprelUuid);
+
+       ResponseEntity<SuccessResponseDTO> response = commandBus.send(command);
+
+       return response;
+  }
 }

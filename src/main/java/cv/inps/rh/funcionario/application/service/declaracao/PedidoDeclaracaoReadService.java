@@ -67,6 +67,8 @@ public class PedidoDeclaracaoReadService {
       root.fetch("pedidoId", JoinType.LEFT).fetch("funId", JoinType.LEFT);
 
       List<Predicate> predicates = new ArrayList<>();
+      // Pedidos eliminados não aparecem na lista.
+      predicates.add(cb.notEqual(root.get("estado"), "E"));
 
       if (StringUtils.hasText(query.getIdFuncionario())) {
         predicates.add(cb.equal(root.get("funId").get("uuid"), UUID.fromString(query.getIdFuncionario())));

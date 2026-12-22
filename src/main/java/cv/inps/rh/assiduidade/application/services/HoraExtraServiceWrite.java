@@ -1,6 +1,7 @@
 package cv.inps.rh.assiduidade.application.services;
 
 import com.github.f4b6a3.uuid.UuidCreator;
+import cv.inps.rh.assiduidade.application.commands.EliminarHoraExtraCommand;
 import cv.inps.rh.assiduidade.application.commands.MarcarHoraExtraCommand;
 import cv.inps.rh.assiduidade.application.commands.ValidarHoraExtraCommand;
 import cv.inps.rh.assiduidade.application.dto.HoraExtraDTO;
@@ -16,6 +17,9 @@ import cv.inps.rh.shared.application.constants.custom.TableName;
 import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.service.OrdemServicoWriteService;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.TimeUtils;
@@ -38,7 +42,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class HoraExtraServiceWrite {
+public class HoraExtraServiceWrite implements EliminacaoRegisto {
 
   /** RH_ASSIDUIDADE_SINTESE_DIARIA.FORMA — registo criado à mão pelo RH (igual à falta). */
   private static final String FORMA_MANUAL = "MANUAL";
@@ -58,6 +62,8 @@ public class HoraExtraServiceWrite {
   private final DocumentoMapper documentoMapper;
   private final OrdemServicoWriteService ordemServicoWriteService;
   private final JdbcTemplate jdbcTemplate;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
 
   @Transactional
   public Map<String, ?> marcarHoraExtra(MarcarHoraExtraCommand command) {
@@ -553,6 +559,104 @@ public class HoraExtraServiceWrite {
   private static String formatHorasToInterval(Long horas) {
     long h = horas == null || horas < 0 ? 0 : horas;
     return String.format("+0 %02d:00:00", h);
+  }
+
+
+  // ----------------------------------------------------------------
+  // Eliminar (folha de transações: "Eliminar Hora Extra. Deve passar por validação. Deve deixar
+  // eliminar somente se não tem um processamento")
+  // ----------------------------------------------------------------
+
+  /**
+   * Age no pedido inteiro, como a lista. Pendente (P/C): sai logo. Validado (A): fica um pedido de
+   * eliminação para o validador decidir. Em qualquer caso, nenhuma linha pode ter sido apanhada pelo
+   * processamento salarial (DEF_REM_ID, que só o procedimento preenche — o critério da falta).
+   */
+  @Transactional
+  public Map<String, ?> eliminarHoraExtra(EliminarHoraExtraCommand command) {
+    if (!StringUtils.hasText(command.getPedidoId()))
+      throw IgrpResponseStatusException.badRequest("Identificador do pedido é obrigatório");
+    var pedido = pedidoRepository.findByUuid(UUID.fromString(command.getPedidoId()))
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest("Pedido não encontrado"));
+
+    var linhas = linhasVivas(pedido);
+    garantirEliminavel(pedido, linhas);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(pedido.getUuid(), Referencia.HORA_EXTRA);
+
+    if (Estado.P.name().equals(pedido.getEstado()) || Estado.C.name().equals(pedido.getEstado())) {
+      eliminarAgora(pedido, linhas);
+      return EliminacaoResposta.de(true, pedido.getUuid(), null);
+    }
+
+    var tiprel = linhas.getFirst().getTiprelId();
+    var funcionario = pedido.getFunId() != null ? pedido.getFunId() : (tiprel != null ? tiprel.getFunId() : null);
+    var validacao = eliminacaoValidacaoService.pedir(
+        funcionario, tiprel, Referencia.HORA_EXTRA, pedido.getId(), pedido.getUuid(),
+        AssiduidadeCampos.T_PEDIDO, assiduidadeCampos.pedido(), pedido);
+    return EliminacaoResposta.de(false, pedido.getUuid(), validacao);
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.HORA_EXTRA;
+  }
+
+  @Override
+  public void aplicarEliminacao(UUID referenciaUuid) {
+    var pedido = pedidoRepository.findByUuid(referenciaUuid)
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest("Pedido não encontrado"));
+    if (!Estado.A.name().equals(pedido.getEstado()))
+      throw IgrpResponseStatusException.badRequest("Este pedido de hora extra já não está ativo e não pode ser eliminado.");
+    var linhas = linhasVivas(pedido);
+    garantirEliminavel(pedido, linhas);
+    eliminarAgora(pedido, linhas);
+  }
+
+  private List<HoraExtraEntity> linhasVivas(PedidoEntity pedido) {
+    var linhas = horaExtraRepository.findAllByPedidoId_Uuid(pedido.getUuid()).stream()
+        .filter(he -> he.getEstado() != Estado.E)
+        .toList();
+    if (linhas.isEmpty() || Estado.E.name().equals(pedido.getEstado()))
+      throw IgrpResponseStatusException.badRequest("Este pedido de hora extra já foi eliminado.");
+    return linhas;
+  }
+
+  private void garantirEliminavel(PedidoEntity pedido, List<HoraExtraEntity> linhas) {
+    if (Estado.I.name().equals(pedido.getEstado()))
+      throw IgrpResponseStatusException.badRequest(
+          "Este pedido de hora extra foi rejeitado no despacho e não pode ser eliminado.");
+    long processadas = linhas.stream().filter(he -> he.getDefRemId() != null).count();
+    if (processadas > 0)
+      throw IgrpResponseStatusException.badRequest(
+          "Não é possível eliminar este pedido: " + processadas
+              + " hora(s) extra já foram apanhadas pelo processamento salarial.");
+  }
+
+  /** Linhas, anexos, validação do registo e pedido saem juntos; a síntese do dia deixa de as contar. */
+  private void eliminarAgora(PedidoEntity pedido, List<HoraExtraEntity> linhas) {
+    for (var he : linhas) {
+      he.setEstado(Estado.E);
+      horaExtraRepository.save(he);
+      var anexos = documentoEntityRepository
+          .findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_HORA_EXTRA.name(), he.getUuid());
+      if (anexos != null && !anexos.isEmpty()) {
+        anexos.forEach(a -> a.setEstado(Estado.E));
+        documentoEntityRepository.saveAll(anexos);
+      }
+    }
+    horaExtraRepository.flush();
+    linhas.forEach(this::recalcularHorasExtrasNaSintese);
+
+    for (var estado : List.of(Estado.P, Estado.C))
+      funcionarioRules.getValidacaoByReferenciaUuid(pedido.getUuid(), estado, TipoAcao.INSERT, Referencia.HORA_EXTRA)
+          .ifPresent(v -> {
+            v.setEstado(Estado.E);
+            validacaoEntityRepository.save(v);
+          });
+
+    pedido.setEstado(Estado.E.name());
+    pedido.setEtapa("FINALIZADO");
+    pedidoRepository.save(pedido);
   }
 
 }

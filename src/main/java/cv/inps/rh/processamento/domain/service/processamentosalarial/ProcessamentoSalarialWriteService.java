@@ -2,7 +2,7 @@ package cv.inps.rh.processamento.domain.service.processamentosalarial;
 
 import cv.inps.rh.processamento.application.constants.TipoValidacaoProcessamentoSalarial;
 import cv.inps.rh.processamento.application.dto.ProcessamentoSalarioRequestDTO;
-import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
+import cv.inps.rh.shared.domain.service.cabimento.CabimentoGateway;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.ProcessarSalarioApi;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.OperationOutcomeResponse;
 import cv.inps.rh.shared.application.events.NotificationEvent;
@@ -58,7 +58,7 @@ public class ProcessamentoSalarialWriteService {
   private final ApplicationAuditorAware applicationAuditorAware;
   private final IAMUserProfileService iamUserProfileService;
   private final ProcessarSalarioApi processarSalarioApi;
-  private final CabimentoApi cabimentoApi;
+  private final CabimentoGateway cabimentoApi;
   private final EventPublisher eventPublisher;
   private final TransactionTemplate transactionTemplate;
 

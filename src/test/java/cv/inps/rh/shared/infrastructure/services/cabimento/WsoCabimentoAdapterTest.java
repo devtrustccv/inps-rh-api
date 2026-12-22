@@ -1,6 +1,12 @@
-package cv.inps.rh.processamento.domain.service.processamentosalarial.api;
+package cv.inps.rh.shared.infrastructure.services.cabimento;
 
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
+import cv.inps.rh.shared.domain.service.cabimento.LinhaCabimento;
+import cv.inps.rh.shared.domain.service.cabimento.LoteCabimento;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -16,19 +22,70 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-class CabimentoApiTest {
+class WsoCabimentoAdapterTest {
 
   private static final String BASE_URL = "http://wso2.test/services/SIPS_RH";
 
-  private CabimentoApi api;
+  private WsoCabimentoAdapter api;
   private MockRestServiceServer server;
 
   @BeforeEach
   void setUp() {
     var restTemplate = new RestTemplate();
     server = MockRestServiceServer.bindTo(restTemplate).build();
-    api = new CabimentoApi(restTemplate);
+    api = new WsoCabimentoAdapter(restTemplate);
     ReflectionTestUtils.setField(api, "baseUrl", BASE_URL);
+  }
+
+  @Test
+  void criaOLoteComAsLinhasSerializadasELeOsCabimentosDeCadaLinha() {
+    // Resposta real do 3sbdev (09/12/2026): números do Oracle com ponto final ("1000.").
+    responder("grh_cabimento_despesas_api", """
+        {"_postgrh_cabimento_despesas_api": {"p_tipo_codigo": "AJUDA_CUSTO",
+          "p_linhas": "[{\\"montante\\":1000,\\"nif\\":\\"118600656\\"},{\\"montante\\":1100.5,\\"nif\\":\\"122220030\\",\\"cc_id\\":100007805,\\"data_mov\\":\\"08-12-2026\\",\\"descritivo\\":\\"Ajuda\\"}]"}}
+        """, """
+        {"grh_cabimento_despesas_element": {"grh_cabimento_despesas_row": [{
+          "o_status": "200", "o_message": "Lote criado com sucesso: 2 cabimento(s).", "o_cab_id": null,
+          "o_lote_uuid": "62337b9f12330362e0630100007f8b1b",
+          "o_resultado": "{\\"lote_uuid\\":\\"62337b9f\\",\\"linhas\\":[{\\"linha\\":1,\\"nif\\":\\"118600656\\",\\"montante\\":1000.,\\"cc_id\\":100007805,\\"cab_id\\":4495842,\\"referencia\\":\\"AJC-62337b9f-1\\",\\"estado\\":\\"S\\",\\"status\\":200,\\"mensagem\\":\\"OK\\"},{\\"linha\\":2,\\"montante\\":1100.5,\\"cc_id\\":100007805,\\"cab_id\\":4495843,\\"referencia\\":\\"AJC-62337b9f-2\\",\\"estado\\":\\"S\\",\\"status\\":200,\\"mensagem\\":\\"OK\\"}]}"
+        }]}}
+        """);
+
+    var lote = api.criar("AJUDA_CUSTO", List.of(
+        LinhaCabimento.porNif(new BigDecimal("1000"), "118600656"),
+        new LinhaCabimento(new BigDecimal("1100.5"), "122220030", " ", null, 100007805L,
+            LocalDate.of(2026, 12, 8), "Ajuda", null, null, null)));
+
+    assertThat(lote.sucesso()).isTrue();
+    assertThat(lote.loteUuid()).isEqualTo("62337b9f12330362e0630100007f8b1b");
+    assertThat(lote.linhas()).extracting(LoteCabimento.Linha::cabId).containsExactly(4495842L, 4495843L);
+    assertThat(lote.linhas().getFirst().referencia()).isEqualTo("AJC-62337b9f-1");
+    server.verify();
+  }
+
+  @Test
+  void devolveARecusaDoLoteSemLinhas() {
+    responder("grh_cabimento_despesas_api", "{}", """
+        {"grh_cabimento_despesas_element": {"grh_cabimento_despesas_row": [{
+          "o_status": "404", "o_message": "Tipo de cabimento inexistente, inativo ou fora da vigencia.",
+          "o_cab_id": null, "o_lote_uuid": "621e9ad0", "o_resultado": null}]}}
+        """);
+
+    var lote = api.criar("XPTO", List.of(LinhaCabimento.porNif(BigDecimal.TEN, "1")));
+
+    assertThat(lote.sucesso()).isFalse();
+    assertThat(lote.status()).isEqualTo("404");
+    assertThat(lote.mensagem()).startsWith("Tipo de cabimento inexistente");
+    assertThat(lote.linhas()).isEmpty();
+  }
+
+  @Test
+  void recusaLoteVazioOuComMaisDe50LinhasSemChamarOServico() {
+    var linha = LinhaCabimento.porNif(BigDecimal.ONE, "1");
+    assertThatThrownBy(() -> api.criar("AJUDA_CUSTO", List.of())).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> api.criar("AJUDA_CUSTO", Collections.nCopies(51, linha)))
+        .isInstanceOf(IllegalArgumentException.class);
+    server.verify();
   }
 
   @Test

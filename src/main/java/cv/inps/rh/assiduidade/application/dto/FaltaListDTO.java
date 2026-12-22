@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Data
 @NoArgsConstructor
@@ -59,5 +60,14 @@ public class FaltaListDTO  {
 
 
   private String estadoProcessamentoDesc ;
+
+
+  private UUID uuidFuncionario ;
+
+
+  private Integer ano ;
+
+
+  private Integer mes ;
 
 }

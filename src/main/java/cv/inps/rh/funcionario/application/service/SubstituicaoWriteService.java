@@ -4,6 +4,10 @@ import cv.inps.rh.funcionario.application.commands.RegistarSubstituicaoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarSubstituicaoCommand;
 import cv.inps.rh.funcionario.application.dto.SubstituicaoDTO;
 import cv.inps.rh.funcionario.application.rules.FuncionarioRules;
+import cv.inps.rh.funcionario.application.service.detalhe.DossierCampos;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
+import cv.inps.rh.shared.infrastructure.persistence.entity.DefinicaoRemuneracaoEntity;
 import cv.inps.rh.funcionario.domain.repository.ICalcularSubstituicaoRepository;
 import cv.inps.rh.funcionario.infrastructure.mappers.DadosContratuaisMapper;
 import cv.inps.rh.funcionario.infrastructure.mappers.DefinicaoRemuneracaoMapper;
@@ -48,7 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class SubstituicaoWriteService {
+public class SubstituicaoWriteService implements EliminacaoRegisto {
 
   private final FuncionarioEntityRepository funcionarioEntityRepository;
   private final SubstituicaoEntityRepository substituicaoEntityRepository;
@@ -65,6 +69,7 @@ public class SubstituicaoWriteService {
   private final cv.inps.rh.shared.application.detalhe.DetalheAlteracoes detalheAlteracoes;
   private final cv.inps.rh.funcionario.application.service.detalhe.DossierCampos dossierCampos;
   private final cv.inps.rh.funcionario.application.service.helper.VencimentoAtivoHelper vencimentoAtivoHelper;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
 
   @PersistenceContext
   private EntityManager entityManager;
@@ -210,6 +215,7 @@ public class SubstituicaoWriteService {
         () -> IgrpResponseStatusException.badRequest("Substituição não encontrada.")
     );
     funcionarioRules.garantirEditavel(substituicao.getEstado());
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(substituicao.getUuid(), Referencia.SUBSTITUICAO);
 
     // CORRIGIR (checker devolve ao maker): substituição pendente P -> C e validação P -> C, SEM aplicar
     // payload. O maker corrige e reenvia por este mesmo endpoint com validar=null (C -> P). Âncora =
@@ -344,6 +350,112 @@ public class SubstituicaoWriteService {
         ? "Substituição validada."
         : "Substituição rejeitada.";
     return new SuccessResponseDTO(true, substituicao.getUuid().toString(), mensagem, List.of());
+  }
+
+  /**
+   * Eliminar substituição (folha de transações: "Permite eliminar uma substituição").
+   *
+   * <ul>
+   *   <li>Pendente (P) ou em correção (C): ainda não foi validada — elimina-se logo (E), com o
+   *   detalhe mensal e a validação do registo.</li>
+   *   <li>Ativa (A): só enquanto a diferença não entrou em folha, e passa por validação (pedido de
+   *   eliminação); a substituição só sai quando o validador aprovar.</li>
+   * </ul>
+   */
+  @Transactional
+  public SuccessResponseDTO eliminar(String idFuncionario, String substituicaoId) {
+    var substituicao = substituicaoEntityRepository.findByUuid(IdentificadorUnico.from(substituicaoId).valor())
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest("Substituição não encontrada."));
+    var funcionarioUuid = IdentificadorUnico.from(idFuncionario).valor();
+    var substituto = substituicao.getSubstitutoTiprelId() != null ? substituicao.getSubstitutoTiprelId().getFunId() : null;
+    var substituido = substituicao.getSubstituidoTiprelId() != null ? substituicao.getSubstituidoTiprelId().getFunId() : null;
+    // A substituição aparece no dossiê do substituto e no do substituído.
+    if ((substituto == null || !funcionarioUuid.equals(substituto.getUuid()))
+        && (substituido == null || !funcionarioUuid.equals(substituido.getUuid()))) {
+      throw IgrpResponseStatusException.badRequest("A substituição não pertence a este colaborador.");
+    }
+
+    if (substituicao.getEstado() == Estado.P || substituicao.getEstado() == Estado.C) {
+      substituicao.setEstado(Estado.E);
+      substituicaoEntityRepository.save(substituicao);
+      eliminarDetalheMensal(substituicao);
+      for (var estadoValidacao : List.of(Estado.P, Estado.C)) {
+        funcionarioRules.getValidacaoByReferenciaUuid(substituicao.getUuid(), estadoValidacao, TipoAcao.INSERT, Referencia.SUBSTITUICAO)
+            .ifPresent(v -> v.setEstado(Estado.E));
+      }
+      return new SuccessResponseDTO(true, substituicao.getUuid().toString(), "Substituição eliminada.", List.of());
+    }
+
+    if (substituicao.getEstado() != Estado.A) {
+      throw IgrpResponseStatusException.badRequest("Esta substituição já não está ativa e não pode ser eliminada.");
+    }
+    garantirNaoProcessada(substituicao);
+    eliminacaoValidacaoService.pedir(substituto, substituicao.getSubstitutoTiprelId(), Referencia.SUBSTITUICAO,
+        substituicao.getId(), substituicao.getUuid(),
+        DossierCampos.T_SUBSTITUICAO, dossierCampos.substituicao(), substituicao);
+    return new SuccessResponseDTO(true, substituicao.getUuid().toString(),
+        "Pedido de eliminação enviado para validação.", List.of());
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.SUBSTITUICAO;
+  }
+
+  /** Eliminação aprovada pelo validador: a substituição, o detalhe e a diferença em folha passam a E. */
+  @Override
+  public void aplicarEliminacao(java.util.UUID referenciaUuid) {
+    var substituicao = substituicaoEntityRepository.findByUuid(referenciaUuid)
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest("Substituição não encontrada."));
+    if (substituicao.getEstado() != Estado.A) {
+      throw IgrpResponseStatusException.badRequest("A substituição já não está ativa.");
+    }
+    var diferencas = diferencasEmFolha(substituicao);
+    garantirNaoProcessada(diferencas);
+
+    substituicao.setEstado(Estado.E);
+    substituicaoEntityRepository.save(substituicao);
+    eliminarDetalheMensal(substituicao);
+    diferencas.forEach(d -> d.setEstado(Estado.E));
+    definicaoRemuneracaoEntityRepository.saveAll(diferencas);
+  }
+
+  private void eliminarDetalheMensal(SubstituicaoEntity substituicao) {
+    var detalhes = substituicaoDetalheEntityRepository.findBySubstituicaoId_Id(substituicao.getId());
+    detalhes.forEach(d -> d.setEstado(Estado.E));
+    substituicaoDetalheEntityRepository.saveAll(detalhes);
+  }
+
+  private void garantirNaoProcessada(SubstituicaoEntity substituicao) {
+    garantirNaoProcessada(diferencasEmFolha(substituicao));
+  }
+
+  private static void garantirNaoProcessada(List<DefinicaoRemuneracaoEntity> diferencas) {
+    if (diferencas.stream().anyMatch(d -> d.getDataUltimoProc() != null)) {
+      throw IgrpResponseStatusException.badRequest(
+          "A diferença desta substituição já foi processada em folha e a substituição não pode ser eliminada.");
+    }
+  }
+
+  /**
+   * Diferenças da substituição em RH_T_DEF_REMUNERACOES (ver registarDiferencaDef). Não há FK para a
+   * substituição: identificam-se pelo substituto, pelo movimento REM_SUBSTITUICAO do seu vínculo,
+   * pela OBS 'Substituição' e pela data de início dentro do período — único porque o mesmo
+   * substituto não pode ter substituições sobrepostas (validarSobreposicao).
+   */
+  private List<DefinicaoRemuneracaoEntity> diferencasEmFolha(SubstituicaoEntity substituicao) {
+    var tiprel = substituicao.getSubstitutoTiprelId();
+    var tm = tipoMovimentoSubstituicao(tiprel);
+    if (tm == null || tiprel.getFunId() == null || substituicao.getDataInicio() == null || substituicao.getDataFim() == null) {
+      return List.of();
+    }
+    return definicaoRemuneracaoEntityRepository.findByFunIdAndTmIdAndEstado(tiprel.getFunId(), tm, Estado.A)
+        .stream()
+        .filter(d -> "Substituição".equals(d.getObs()))
+        .filter(d -> d.getDataInicio() != null
+            && !d.getDataInicio().isBefore(substituicao.getDataInicio())
+            && !d.getDataInicio().isAfter(substituicao.getDataFim()))
+        .toList();
   }
 
   /**

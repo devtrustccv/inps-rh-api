@@ -8,6 +8,8 @@ import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.funcionario.application.commands.AdicionarNovoPagamentoCommand;
 import cv.inps.rh.funcionario.application.commands.AdicionarNovoRemuneracaoCommand;
+import cv.inps.rh.funcionario.application.commands.EliminarPagamentoCommand;
+import cv.inps.rh.funcionario.application.commands.EliminarRemuneracaoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarNovoPagamentoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarNovoRemuneracaoCommand;
 import cv.inps.rh.funcionario.application.dto.*;
@@ -291,4 +293,63 @@ public class RenumeracaoController {
 
   }
 
+   @DeleteMapping(
+   value = "{idFuncionario}/remuneracao/{remuneracaoId}"
+  )
+  @Operation(
+    summary = "Eliminar remuneracao",
+    description = "Eliminar remuneracao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> eliminarRemuneracao(
+    @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "remuneracaoId") String remuneracaoId)
+  {
+
+      final var command = new EliminarRemuneracaoCommand(idFuncionario, remuneracaoId);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "{idFuncionario}/pagamento/{pagamentoId}"
+  )
+  @Operation(
+    summary = "Eliminar pagamento",
+    description = "Eliminar pagamento",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> eliminarPagamento(
+    @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "pagamentoId") String pagamentoId)
+  {
+
+      final var command = new EliminarPagamentoCommand(idFuncionario, pagamentoId);
+
+      return commandBus.send(command);
+
+  }
 }

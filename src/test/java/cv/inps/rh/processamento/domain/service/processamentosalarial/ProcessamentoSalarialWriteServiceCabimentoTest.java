@@ -1,9 +1,9 @@
 package cv.inps.rh.processamento.domain.service.processamentosalarial;
 
-import cv.inps.rh.processamento.application.dto.EstadoCabimentoDTO;
-import cv.inps.rh.processamento.domain.service.processamentosalarial.api.CabimentoApi;
+import cv.inps.rh.shared.domain.service.cabimento.EstadoCabimento;
+import cv.inps.rh.shared.domain.service.cabimento.CabimentoGateway;
 import cv.inps.rh.processamento.domain.service.processamentosalarial.api.ProcessarSalarioApi;
-import cv.inps.rh.processamento.domain.service.processamentosalarial.api.model.ResultadoCabimento;
+import cv.inps.rh.shared.domain.service.cabimento.ResultadoCabimento;
 import cv.inps.rh.shared.application.services.IAMUserProfileService;
 import cv.inps.rh.shared.config.ApplicationAuditorAware;
 import cv.inps.rh.shared.domain.events.EventPublisher;
@@ -41,7 +41,7 @@ class ProcessamentoSalarialWriteServiceCabimentoTest {
   private final ApplicationAuditorAware auditorAware = mock(ApplicationAuditorAware.class);
   private final IAMUserProfileService perfis = mock(IAMUserProfileService.class);
   private final ProcessarSalarioApi processarSalarioApi = mock(ProcessarSalarioApi.class);
-  private final CabimentoApi cabimentoApi = mock(CabimentoApi.class);
+  private final CabimentoGateway cabimentoApi = mock(CabimentoGateway.class);
 
   private ProcessamentoSalarialWriteService service;
 
@@ -170,7 +170,7 @@ class ProcessamentoSalarialWriteServiceCabimentoTest {
 
   private void givenEstado(Long cabimentoId, String estado) {
     when(cabimentoApi.consultarEstado(cabimentoId))
-        .thenReturn(new EstadoCabimentoDTO(cabimentoId, estado, "N", null, null, null, null));
+        .thenReturn(new EstadoCabimento(cabimentoId, estado, "N", null, null, null, null));
   }
 
   private void givenUtilizadorSigof(String id) {
