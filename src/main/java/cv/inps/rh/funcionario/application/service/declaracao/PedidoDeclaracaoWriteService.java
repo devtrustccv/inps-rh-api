@@ -2,7 +2,14 @@ package cv.inps.rh.funcionario.application.service.declaracao;
 
 import cv.inps.rh.shared.application.constants.EstadoNotificacao;
 import com.github.f4b6a3.uuid.UuidCreator;
+import cv.inps.rh.funcionario.application.commands.EditarPedidoDeclaracaoCommand;
+import cv.inps.rh.funcionario.application.commands.EliminarPedidoDeclaracaoCommand;
 import cv.inps.rh.funcionario.application.commands.NovoPedidoDeclaracaoCommand;
+import cv.inps.rh.funcionario.application.service.detalhe.DossierCampos;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
+import cv.inps.rh.shared.application.detalhe.DetalheAlteracoes;
 import cv.inps.rh.funcionario.application.commands.SubmeterAnalisePedidoDeclaracaoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidacaoPedidoDeclaracaoCommand;
 import cv.inps.rh.funcionario.application.rules.FuncionarioRules;
@@ -26,12 +33,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RequiredArgsConstructor
 @Service
-public class PedidoDeclaracaoWriteService {
+public class PedidoDeclaracaoWriteService implements EliminacaoRegisto {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PedidoDeclaracaoWriteService.class);
 
@@ -48,6 +57,9 @@ public class PedidoDeclaracaoWriteService {
     private final OrdemServicoWriteService ordemServicoWriteService;
     private final DomainEntityRepository domainEntityRepository;
     private final ValidacaoEntityRepository validacaoEntityRepository;
+    private final EliminacaoValidacaoService eliminacaoValidacaoService;
+    private final DossierCampos dossierCampos;
+    private final DetalheAlteracoes detalheAlteracoes;
 
     /** QA TR-09: o tipo tem de ser um valor de ORDEM_SERVICO_DECLARACAO com referência DECLARACAO. */
     private String tipoDeclaracaoValido(String valor) {
@@ -222,9 +234,9 @@ public class PedidoDeclaracaoWriteService {
 
         declaracaoRepository.save(declaracao);
 
-        // Fecha a linha da lista de Validação (pedidos antigos podem não a ter).
-        validacaoEntityRepository.findByReferenciaUuidAndEstadoAndTipoAccaoAndReferenciaName(
-                declaracao.getUuid(), Estado.P, TipoAcao.INSERT.name(), Referencia.DECLARACAO.name())
+        // Fecha a linha da lista de Validação (pedidos antigos podem não a ter). Depois de um Editar
+        // de um pedido já validado, a linha pendente é a do UPDATE.
+        validacaoPendente(declaracao)
             .ifPresent(v -> {
                 v.setEstado("SIM".equalsIgnoreCase(declaracao.getDecisaoRh()) ? Estado.A : Estado.I);
                 validacaoEntityRepository.save(v);
@@ -234,6 +246,157 @@ public class PedidoDeclaracaoWriteService {
             ? "Pedido validado com sucesso."
             : "Pedido rejeitado.";
         return new SuccessResponseDTO(true, declaracao.getUuid().toString(), mensagem, List.of());
+    }
+
+    private java.util.Optional<ValidacaoEntity> validacaoPendente(DeclaracaoEntity declaracao) {
+        var insert = validacaoEntityRepository.findByReferenciaUuidAndEstadoAndTipoAccaoAndReferenciaName(
+            declaracao.getUuid(), Estado.P, TipoAcao.INSERT.name(), Referencia.DECLARACAO.name());
+        if (insert.isPresent()) return insert;
+        return validacaoEntityRepository.findByReferenciaUuidAndEstadoAndTipoAccaoAndReferenciaName(
+            declaracao.getUuid(), Estado.P, TipoAcao.UPDATE.name(), Referencia.DECLARACAO.name());
+    }
+
+    /**
+     * Editar (folha de transações: "caso já esteja validado deve voltar novamente a validação").
+     * Pendente (P): corrige os dados e continua na mesma validação. Validado (A): corrige e volta a
+     * validação — fica uma validação UPDATE em P com o detalhe das alterações. Rejeitado ou eliminado
+     * não se edita, nem com um pedido de eliminação por decidir.
+     */
+    @Transactional
+    public SuccessResponseDTO editarPedido(EditarPedidoDeclaracaoCommand command) {
+        DeclaracaoEntity declaracao = declaracaoPorUuid(command.getId());
+        funcionarioRules.garantirEditavel(declaracao.getEstado());
+        eliminacaoValidacaoService.garantirSemEliminacaoPendente(declaracao.getUuid(), Referencia.DECLARACAO);
+
+        var req = command.getPedidodeclaracao();
+        if (req == null)
+            throw IgrpResponseStatusException.badRequest("Indique os dados do pedido.");
+        var tipoDeclaracao = tipoDeclaracaoValido(req.getTipoDeclaracao());
+
+        var campos = dossierCampos.declaracao();
+        var antes = detalheAlteracoes.capturar(campos, declaracao);
+        boolean validado = Estado.A.name().equals(declaracao.getEstado());
+
+        declaracao.setTipoDeclaracao(tipoDeclaracao);
+        declaracao.setFinalidade(ValidationUtil.trimToNull(req.getFinalidade()));
+        declaracao.setEntidadeDestinado(ValidationUtil.trimToNull(req.getEntidadeDestinado()));
+        declaracao.setDataPedido(req.getDataPedido());
+        declaracao.setObs(ValidationUtil.trimToNull(req.getObs()));
+
+        PedidoEntity pedido = declaracao.getPedidoId();
+        if (validado) {
+            // Volta a validação: a decisão anterior deixa de valer (o número da declaração mantém-se).
+            declaracao.setEstado(Estado.P.name());
+            declaracao.setDecisaoRh(null);
+            declaracao.setEntrega(null);
+            if (pedido != null) {
+                pedido.setEtapa("VALIDACAO");
+                pedidoRepository.save(pedido);
+            }
+        }
+        declaracaoRepository.save(declaracao);
+
+        var anexosExistentes = documentoEntityRepository
+            .findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_DECLARACAO.name(), declaracao.getUuid());
+        DocumentoMapper.validarAnexos(req.getAnexos());
+        var sincronizados = documentoMapper.syncDocumentos(
+            anexosExistentes != null ? anexosExistentes : new ArrayList<>(),
+            req.getAnexos(),
+            TableName.RH_T_DECLARACAO.name(),
+            declaracao.getId(),
+            declaracao.getUuid(),
+            1L,
+            declaracao.getFunId());
+        if (sincronizados != null && !sincronizados.isEmpty()) {
+            sincronizados.forEach(d -> { if (d.getUuid() == null) d.setUuid(UuidCreator.getTimeOrderedEpoch()); });
+            documentoEntityRepository.saveAll(sincronizados);
+        }
+
+        if (validado) {
+            var validacao = new ValidacaoEntity();
+            validacao.setTipoAccao(TipoAcao.UPDATE.name());
+            validacao.setReferenciaName(Referencia.DECLARACAO.name());
+            validacao.setReferenciaId(declaracao.getId());
+            validacao.setReferenciaUuid(declaracao.getUuid());
+            validacao.setEstado(Estado.P);
+            validacao.setUuid(UuidCreator.getTimeOrderedEpoch());
+            validacao.setFunId(declaracao.getFunId());
+            validacao.setTiprelId(declaracao.getTiprelId());
+            validacao = validacaoEntityRepository.save(validacao);
+            detalheAlteracoes.congelar(validacao, DossierCampos.T_DECLARACAO, campos, antes,
+                detalheAlteracoes.capturar(campos, declaracao));
+        }
+
+        var mensagem = validado
+            ? "Pedido de declaração alterado e enviado novamente para validação."
+            : "Pedido de declaração alterado.";
+        return new SuccessResponseDTO(true, declaracao.getUuid().toString(), mensagem, List.of());
+    }
+
+    /**
+     * Eliminar (folha de transações: "deve passar novamente a validação"). Pendente (P): sai logo.
+     * Validado (A): fica um pedido de eliminação para o validador decidir. Rejeitado ou já eliminado:
+     * recusado.
+     */
+    @Transactional
+    public Map<String, ?> eliminarPedido(EliminarPedidoDeclaracaoCommand command) {
+        DeclaracaoEntity declaracao = declaracaoPorUuid(command.getId());
+        if (Estado.E.name().equals(declaracao.getEstado()))
+            throw IgrpResponseStatusException.badRequest("Este pedido de declaração já foi eliminado.");
+        if (Estado.I.name().equals(declaracao.getEstado()))
+            throw IgrpResponseStatusException.badRequest("Um pedido de declaração rejeitado não pode ser eliminado.");
+        eliminacaoValidacaoService.garantirSemEliminacaoPendente(declaracao.getUuid(), Referencia.DECLARACAO);
+
+        if (Estado.P.name().equals(declaracao.getEstado()) || Estado.C.name().equals(declaracao.getEstado())) {
+            eliminarAgora(declaracao);
+            return EliminacaoResposta.de(true, declaracao.getUuid(), null);
+        }
+
+        var validacao = eliminacaoValidacaoService.pedir(declaracao.getFunId(), declaracao.getTiprelId(),
+            Referencia.DECLARACAO, declaracao.getId(), declaracao.getUuid(),
+            DossierCampos.T_DECLARACAO, dossierCampos.declaracao(), declaracao);
+        return EliminacaoResposta.de(false, declaracao.getUuid(), validacao);
+    }
+
+    @Override
+    public Referencia referencia() {
+        return Referencia.DECLARACAO;
+    }
+
+    /** Eliminação aprovada pelo validador. */
+    @Override
+    @Transactional
+    public void aplicarEliminacao(UUID referenciaUuid) {
+        var declaracao = declaracaoRepository.findByUuid(referenciaUuid)
+            .orElseThrow(() -> IgrpResponseStatusException.notFound("Pedido de declaração não encontrado: " + referenciaUuid));
+        if (!Estado.A.name().equals(declaracao.getEstado()))
+            throw IgrpResponseStatusException.badRequest("Este pedido de declaração já não está validado; não pode ser eliminado.");
+        eliminarAgora(declaracao);
+    }
+
+    private void eliminarAgora(DeclaracaoEntity declaracao) {
+        declaracao.setEstado(Estado.E.name());
+        declaracaoRepository.save(declaracao);
+
+        var pedido = declaracao.getPedidoId();
+        if (pedido != null) {
+            pedido.setEstado(Estado.E.name());
+            pedido.setEtapa("FINALIZADO");
+            pedidoRepository.save(pedido);
+        }
+
+        var documentos = documentoEntityRepository
+            .findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_DECLARACAO.name(), declaracao.getUuid());
+        if (documentos != null && !documentos.isEmpty()) {
+            documentos.forEach(d -> d.setEstado(Estado.E));
+            documentoEntityRepository.saveAll(documentos);
+        }
+
+        // A validação do registo (INSERT ou UPDATE) ainda por decidir deixa de fazer sentido.
+        validacaoPendente(declaracao).ifPresent(v -> {
+            v.setEstado(Estado.E);
+            validacaoEntityRepository.save(v);
+        });
     }
 
     private void enviarNotificacaoDeclaracao(DeclaracaoEntity declaracao) {

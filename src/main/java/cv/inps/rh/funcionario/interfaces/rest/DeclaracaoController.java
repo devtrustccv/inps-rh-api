@@ -261,4 +261,65 @@ public class DeclaracaoController {
 
   }
 
+
+   @PutMapping(
+   value = "pedidos/declaracoes/{id}"
+  )
+  @Operation(
+    summary = "Editar pedido declaracao",
+    description = "Editar pedido declaracao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<SuccessResponseDTO> editarPedidoDeclaracao(@Valid @RequestBody PedidoDeclaracaoDTO editarPedidoDeclaracaoRequest
+    , @PathVariable(value = "id") String id)
+  {
+
+      final var command = new EditarPedidoDeclaracaoCommand(editarPedidoDeclaracaoRequest, id);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "pedidos/declaracoes/{id}"
+  )
+  @Operation(
+    summary = "Eliminar pedido declaracao",
+    description = "Eliminar pedido declaracao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> eliminarPedidoDeclaracao(
+    @PathVariable(value = "id") String id)
+  {
+
+      final var command = new EliminarPedidoDeclaracaoCommand(id);
+
+      return commandBus.send(command);
+
+  }
+
 }
