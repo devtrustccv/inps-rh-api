@@ -76,6 +76,15 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
    */
   Optional<TiposRelacionamentoEntity> findFirstByTiprelId_IdAndEstado(Long tiprelId, Estado estado);
 
+  /** Há algum registo da relação laboral construído sobre este (TIPREL_ID = este) nos estados dados. */
+  boolean existsByTiprelId_IdAndEstadoIn(Long tiprelId, java.util.Collection<Estado> estados);
+
+  boolean existsBySituacLaboralId_IdAndIdNotAndEstadoNot(Long situacLaboralId, Long id, Estado estado);
+
+  boolean existsByMobId_IdAndIdNotAndEstadoNot(Long mobId, Long id, Estado estado);
+
+  boolean existsByCarreiraId_IdAndIdNotAndEstadoNot(Long carreiraId, Long id, Estado estado);
+
   /** Movimentos de um colaborador por referente e estados (ex.: Gestão Laboral pendente/em correção). */
   List<TiposRelacionamentoEntity> findByFunId_UuidAndReferenteAndEstadoInOrderByIdDesc(
       UUID funUuid, String referente, java.util.Collection<Estado> estados);

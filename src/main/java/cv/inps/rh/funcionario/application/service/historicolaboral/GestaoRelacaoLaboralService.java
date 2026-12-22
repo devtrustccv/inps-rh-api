@@ -1,6 +1,8 @@
 package cv.inps.rh.funcionario.application.service.historicolaboral;
 
 import cv.inps.rh.funcionario.application.service.detalhe.DossierCampos;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
 import cv.inps.rh.shared.application.detalhe.DetalheAlteracoes;
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.inps.rh.funcionario.application.commands.AtualizarRelacaoLaboralCommand;
@@ -60,7 +62,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 @Transactional
-public class GestaoRelacaoLaboralService {
+public class GestaoRelacaoLaboralService implements EliminacaoRegisto {
 
   public static final String SITUACAO_LABORAL = "SITUACAO_LABORAL";
   public static final String ESCALAO = "ESCALAO";
@@ -95,6 +97,7 @@ public class GestaoRelacaoLaboralService {
   private final DossierCampos dossierCampos;
   private final cv.inps.rh.funcionario.application.service.MobilidadeCampos mobilidadeCampos;
   private final DetalheAlteracoes detalheAlteracoes;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
 
   // ===================================================================================== REGISTAR
 
@@ -171,8 +174,10 @@ public class GestaoRelacaoLaboralService {
       throw IgrpResponseStatusException.badRequest(
           "Não é possível editar a relação laboral: já tem processamento salarial. Use \"Editar Situação Laboral\".");
 
-    if (rel.getEstado() == Estado.A)
+    if (rel.getEstado() == Estado.A) {
+      eliminacaoValidacaoService.garantirSemEliminacaoPendente(rel.getUuid(), Referencia.GESTAO_LABORAL);
       return proporAlteracao(rel, dto, funcionario);
+    }
 
     aplicarEdicao(rel, dto, funcionario);
 
@@ -483,6 +488,132 @@ public class GestaoRelacaoLaboralService {
     }
     funcionarioEntityRepository.save(funcionario);
     return new SuccessResponseDTO(true, pendente.getUuid().toString(), "Relação laboral validada.", List.of());
+  }
+
+  // ===================================================================================== ELIMINAR
+
+  private static final Set<Estado> ESTADOS_VIVOS = Set.of(Estado.A, Estado.P, Estado.C);
+
+  /**
+   * "Eliminar Situação Laboral" (folha de transações): só sem processamento salarial.
+   *
+   * <ul>
+   *   <li>Pendente (P) ou em correção (C) — registo ou pedido de alteração por validar: elimina-se
+   *   logo (E), com as linhas novas que criou e a validação.</li>
+   *   <li>Ativo (A): só um registo de histórico — não é a relação atual e não tem nada registado por
+   *   cima. Esse, ao ser validado, não fechou nem transferiu nada, por isso sai sem deixar rasto. Passa
+   *   por validação (pedido de eliminação). A relação atual corrige-se com Editar.</li>
+   * </ul>
+   */
+  public SuccessResponseDTO eliminar(String idFuncionario, String tiprelUuid) {
+    var funcionario = funcionarioEntityRepository.findByUuidOrThrow(IdentificadorUnico.from(idFuncionario).valor());
+    var rel = tiposRelacionamentoEntityRepository.findByUuid(IdentificadorUnico.from(tiprelUuid).valor())
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Relação laboral não encontrada."));
+    if (rel.getFunId() == null || !Objects.equals(rel.getFunId().getId(), funcionario.getId()))
+      throw IgrpResponseStatusException.badRequest("A relação laboral não pertence ao colaborador.");
+    if (!REFERENTE.equals(rel.getReferente()))
+      throw IgrpResponseStatusException.badRequest(
+          "Esta relação laboral vem do contrato ou da carreira: elimine-a na Gestão Contratual ou na Gestão de Carreira.");
+
+    if (rel.getEstado() == Estado.P || rel.getEstado() == Estado.C) {
+      eliminarPorValidar(rel);
+      return new SuccessResponseDTO(true, rel.getUuid().toString(), "Relação laboral eliminada.", List.of());
+    }
+    if (rel.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest("Esta relação laboral já não está ativa e não pode ser eliminada.");
+
+    garantirEliminavel(rel);
+    eliminacaoValidacaoService.pedir(funcionario, rel, Referencia.GESTAO_LABORAL, rel.getId(), rel.getUuid(),
+        DossierCampos.T_TIPREL, dossierCampos.escalao(), rel);
+    return new SuccessResponseDTO(true, rel.getUuid().toString(),
+        "Pedido de eliminação enviado para validação.", List.of());
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.GESTAO_LABORAL;
+  }
+
+  /** Eliminação aprovada pelo validador: o registo de histórico e as linhas que só ele usa passam a E. */
+  @Override
+  public void aplicarEliminacao(UUID referenciaUuid) {
+    var rel = tiposRelacionamentoEntityRepository.findByUuid(referenciaUuid)
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Relação laboral não encontrada."));
+    if (rel.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest("Esta relação laboral já não está ativa e não pode ser eliminada.");
+    garantirEliminavel(rel);
+
+    // Só sai o que nenhuma outra relação laboral usa (a anterior, ou uma feita a seguir, mesmo inativa).
+    var sit = rel.getSituacLaboralId();
+    if (sit != null && !tiposRelacionamentoEntityRepository
+        .existsBySituacLaboralId_IdAndIdNotAndEstadoNot(sit.getId(), rel.getId(), Estado.E)) {
+      sit.setEstado(Estado.E);
+      situacaoLaboralEntityRepository.save(sit);
+    }
+    var mob = rel.getMobId();
+    if (mob != null && !tiposRelacionamentoEntityRepository
+        .existsByMobId_IdAndIdNotAndEstadoNot(mob.getId(), rel.getId(), Estado.E)) {
+      mob.setEstado(Estado.E);
+      mobilidadeEntityRepository.save(mob);
+    }
+    var carreira = rel.getCarreiraId();
+    if (carreira != null && !tiposRelacionamentoEntityRepository
+        .existsByCarreiraId_IdAndIdNotAndEstadoNot(carreira.getId(), rel.getId(), Estado.E)) {
+      carreira.setEstado(Estado.E);
+      carreiraEntityRepository.save(carreira);
+    }
+    funcionarioRules.getRemuneracoesAssociados(rel.getId()).stream()
+        .filter(r -> ESTADOS_VIVOS.contains(r.getEstado()))
+        .forEach(r -> { r.setEstado(Estado.E); definicaoRemuneracaoEntityRepository.save(r); });
+
+    rel.setEstado(Estado.E);
+    rel.setEstActAdm(0);
+    rel.setFlgProcessa(0);
+    tiposRelacionamentoEntityRepository.save(rel);
+  }
+
+  /** Registo ou pedido de alteração ainda por validar: sai com as linhas novas (P/C) que criou. */
+  private void eliminarPorValidar(TiposRelacionamentoEntity rel) {
+    var sit = rel.getSituacLaboralId();
+    if (sit != null && (sit.getEstado() == Estado.P || sit.getEstado() == Estado.C)) {
+      sit.setEstado(Estado.E);
+      situacaoLaboralEntityRepository.save(sit);
+    }
+    var mob = rel.getMobId();
+    if (mob != null && (mob.getEstado() == Estado.P || mob.getEstado() == Estado.C)) {
+      mob.setEstado(Estado.E);
+      mobilidadeEntityRepository.save(mob);
+    }
+    var carreira = rel.getCarreiraId();
+    if (carreira != null && (carreira.getEstado() == Estado.P || carreira.getEstado() == Estado.C)) {
+      carreira.setEstado(Estado.E);
+      carreiraEntityRepository.save(carreira);
+    }
+    funcionarioRules.getRemuneracoesAssociados(rel.getId()).stream()
+        .filter(r -> r.getEstado() == Estado.P || r.getEstado() == Estado.C)
+        .forEach(r -> { r.setEstado(Estado.E); definicaoRemuneracaoEntityRepository.save(r); });
+    for (var estado : List.of(Estado.P, Estado.C))
+      validacaoDe(rel, estado).ifPresent(v -> { v.setEstado(Estado.E); validacaoEntityRepository.save(v); });
+    rel.setEstado(Estado.E);
+    rel.setEstActAdm(0);
+    tiposRelacionamentoEntityRepository.save(rel);
+  }
+
+  private void garantirEliminavel(TiposRelacionamentoEntity rel) {
+    if (processamentoFuncionarioRepository.existsByTiprel_Id(rel.getId()))
+      throw IgrpResponseStatusException.badRequest(
+          "Esta relação laboral já tem processamento salarial e não pode ser eliminada.");
+    if (Integer.valueOf(1).equals(rel.getEstActAdm()))
+      throw IgrpResponseStatusException.badRequest(
+          "É a relação laboral atual: não pode ser eliminada. Para a corrigir use Editar (passa por validação).");
+    if (tiposRelacionamentoEntityRepository.existsByTiprelId_IdAndEstadoIn(rel.getId(), ESTADOS_VIVOS))
+      throw IgrpResponseStatusException.badRequest(
+          "Há registos da relação laboral feitos a seguir a este: não pode ser eliminado.");
+    boolean movimentoProcessado = funcionarioRules.getRemuneracoesAssociados(rel.getId()).stream()
+        .anyMatch(r -> ESTADOS_VIVOS.contains(r.getEstado()) && r.getDataUltimoProc() != null);
+    if (movimentoProcessado)
+      throw IgrpResponseStatusException.badRequest(
+          "O vencimento desta relação laboral já foi processado em folha: não pode ser eliminada.");
   }
 
   // ============================================================================ DETALHE DE ALTERAÇÕES

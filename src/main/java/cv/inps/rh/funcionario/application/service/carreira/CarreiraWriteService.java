@@ -728,8 +728,14 @@ public class CarreiraWriteService {
   public SuccessResponseDTO eliminarCareira(String carreiraId) {
 
     var carreira = carreiraEntityRepository.findByUuidOrThrow(UUID.fromString(carreiraId));
-    if (!Estado.P.equals(carreira.getEstado()))
-      throw IgrpResponseStatusException.badRequest("Esta carreira não se encontra no estado pendente");
+    // Só se elimina o que ainda não foi validado: pendente (P) ou devolvido para correção (C). Uma
+    // carreira validada leva o vínculo atual (mobilidade/situação do contrato) e, na progressão, o
+    // dinheiro do REGISTO_SALARIO — corrige-se com Editar, que passa por validação.
+    if (Estado.A.equals(carreira.getEstado()))
+      throw IgrpResponseStatusException.badRequest(
+          "Uma carreira já validada não pode ser eliminada. Para a corrigir use Editar (passa por validação).");
+    if (!Estado.P.equals(carreira.getEstado()) && !Estado.C.equals(carreira.getEstado()))
+      throw IgrpResponseStatusException.badRequest("Esta carreira não está pendente de validação e não pode ser eliminada.");
 
     carreira.setEstado(Estado.E);
     carreiraEntityRepository.save(carreira);
@@ -746,11 +752,17 @@ public class CarreiraWriteService {
           .forEach(o -> { o.setEstado(Estado.E); defPagamentoEntityRepository.save(o); });
     }
 
-    funcionarioRules.getValidacaoPendenteByReferenciaUuid(carreira.getUuid(), TipoAcao.INSERT, Referencia.CARREIRA)
-        .ifPresent(v -> {
-          v.setEstado(Estado.E);
-          validacaoEntityRepository.save(v);
-        });
+    // Registo (INSERT) ou proposta de edição (UPDATE), pendente ou em correção. Antes só se fechava a
+    // INSERT em P: a UPDATE de uma proposta eliminada ficava pendente para sempre.
+    for (var estado : List.of(Estado.P, Estado.C)) {
+      for (var tipo : List.of(TipoAcao.INSERT, TipoAcao.UPDATE)) {
+        funcionarioRules.getValidacaoByReferenciaUuid(carreira.getUuid(), estado, tipo, Referencia.CARREIRA)
+            .ifPresent(v -> {
+              v.setEstado(Estado.E);
+              validacaoEntityRepository.save(v);
+            });
+      }
+    }
 
     return new SuccessResponseDTO(true, carreira.getUuid().toString(), "Carreira eliminada.", List.of());
   }

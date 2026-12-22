@@ -7,6 +7,7 @@ import cv.igrp.framework.core.domain.CommandBus;
 import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.funcionario.application.commands.AlterarEstadoContratoCommand;
+import cv.inps.rh.funcionario.application.commands.EliminarContratoCommand;
 import cv.inps.rh.funcionario.application.commands.NovoContratoCommand;
 import cv.inps.rh.funcionario.application.commands.ProcessarRenovacaoLoteCommand;
 import cv.inps.rh.funcionario.application.commands.RenovarContratoCommand;
@@ -327,4 +328,34 @@ public class ContratoController {
        return response;
   }
 
+   @DeleteMapping(
+   value = "{idFuncionario}/contratos/{contratoId}"
+  )
+  @Operation(
+    summary = "Eliminar contrato",
+    description = "Eliminar contrato",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          description = "",
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<SuccessResponseDTO> eliminarContrato(
+    @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "contratoId") String contratoId)
+  {
+
+      final var command = new EliminarContratoCommand(idFuncionario, contratoId);
+
+       ResponseEntity<SuccessResponseDTO> response = commandBus.send(command);
+
+       return response;
+  }
 }
