@@ -14,6 +14,10 @@ import cv.inps.rh.shared.application.constants.custom.Referencia;
 import cv.inps.rh.shared.application.constants.custom.TableName;
 import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoRegisto;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoResposta;
+import cv.inps.rh.funcionario.application.service.eliminacao.EliminacaoValidacaoService;
+import cv.inps.rh.assiduidade.application.services.AssiduidadeCampos;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.ValidationUtil;
@@ -34,7 +38,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class BaixaMedicaServiceWrite {
+public class BaixaMedicaServiceWrite implements EliminacaoRegisto {
 
   private final FuncionarioEntityRepository funcionarioRepository;
   private final FuncionarioRules funcionarioRules;
@@ -49,6 +53,8 @@ public class BaixaMedicaServiceWrite {
   private final DocumentoMapper documentoMapper;
   private final DadosContratuaisMapper dadosContratuaisMapper;
   private final JdbcTemplate jdbcTemplate;
+  private final EliminacaoValidacaoService eliminacaoValidacaoService;
+  private final AssiduidadeCampos assiduidadeCampos;
 
   // ----------------------------------------------------------------
   // Preview: calcula sem gravar
@@ -396,4 +402,100 @@ public class BaixaMedicaServiceWrite {
   private String safeGet(String[] arr, int i) {
     return (arr != null && i < arr.length) ? arr[i] : null;
   }
+
+  // ----------------------------------------------------------------
+  // Eliminar (folha de transações: "Eliminar Licença. Deve passar por validação. Deve deixar
+  // eliminar somente se não tem um processamento")
+  // ----------------------------------------------------------------
+
+  /**
+   * Pendente (P/C): sai logo. Validada (A): fica um pedido de eliminação para o validador decidir.
+   * Em qualquer caso, nenhuma falta da licença pode ter sido apanhada pelo processamento salarial
+   * (DEF_REM_ID, que só o procedimento preenche — o critério da falta).
+   */
+  @Transactional
+  public Map<String, ?> eliminar(String abonoId) {
+    if (!StringUtils.hasText(abonoId))
+      throw IgrpResponseStatusException.badRequest("Identificador da licença é obrigatório");
+    var abono = abonosRepository.findByUuidOrThrow(UUID.fromString(abonoId));
+
+    garantirEliminavel(abono);
+    eliminacaoValidacaoService.garantirSemEliminacaoPendente(abono.getUuid(), Referencia.BAIXA_MEDICA);
+
+    if (abono.getEstado() == Estado.P || abono.getEstado() == Estado.C) {
+      eliminarAgora(abono);
+      return EliminacaoResposta.de(true, abono.getUuid(), null);
+    }
+
+    var funcionario = abono.getFunId();
+    var tiprel = funcionario != null ? funcionarioRules.getTipoRelacionamentoAtual(funcionario.getUuid()) : null;
+    var validacao = eliminacaoValidacaoService.pedir(
+        funcionario, tiprel, Referencia.BAIXA_MEDICA, abono.getId(), abono.getUuid(),
+        AssiduidadeCampos.T_ABONOS_BENEFICIOS, assiduidadeCampos.licenca(), abono);
+    return EliminacaoResposta.de(false, abono.getUuid(), validacao);
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.BAIXA_MEDICA;
+  }
+
+  @Override
+  public void aplicarEliminacao(UUID referenciaUuid) {
+    var abono = abonosRepository.findByUuidOrThrow(referenciaUuid);
+    if (abono.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest("Esta licença já não está ativa e não pode ser eliminada.");
+    garantirEliminavel(abono);
+    eliminarAgora(abono);
+  }
+
+  private void garantirEliminavel(AbonosBeneficiosEntity abono) {
+    if (abono.getEstado() == Estado.E)
+      throw IgrpResponseStatusException.badRequest("Esta licença já foi eliminada.");
+    if (abono.getEstado() == Estado.I)
+      throw IgrpResponseStatusException.badRequest(
+          "Esta licença foi rejeitada na validação e não pode ser eliminada.");
+    var periodos = abonosBeneficiosDetalheEntityRepository.findByAbonoBenef_Uuid(abono.getUuid());
+    long processadas = periodos.isEmpty() ? 0 : faltaRepository.findAllByAbonoBenefIdIn(periodos).stream()
+        .filter(f -> f.getEstado() != Estado.E && f.getDefRemId() != null)
+        .count();
+    if (processadas > 0)
+      throw IgrpResponseStatusException.badRequest(
+          "Não é possível eliminar esta licença: " + processadas
+              + " falta(s) já foram apanhadas pelo processamento salarial.");
+  }
+
+  /** Abono, períodos, ausência, faltas, anexos e validação do registo saem juntos. */
+  private void eliminarAgora(AbonosBeneficiosEntity abono) {
+    abono.setEstado(Estado.E);
+    abonosRepository.save(abono);
+
+    var periodos = abonosBeneficiosDetalheEntityRepository.findByAbonoBenef_Uuid(abono.getUuid());
+    periodos.forEach(p -> p.setEstado(Estado.E.name()));
+    abonosBeneficiosDetalheEntityRepository.saveAll(periodos);
+
+    var ausencias = ausenciaRepository.findAllByReferenciaNameAndReferenciaId(
+        TableName.RH_T_ABONOS_BENEFICIOS.name(), abono.getId());
+    ausencias.forEach(a -> a.setEstado(Estado.E));
+    ausenciaRepository.saveAll(ausencias);
+
+    var faltas = periodos.isEmpty() ? List.<FaltaEntity>of() : faltaRepository.findAllByAbonoBenefIdIn(periodos);
+    faltas.forEach(f -> f.setEstado(Estado.E));
+    faltaRepository.saveAll(faltas);
+
+    var anexos = documentoEntityRepository.findAllByReferenciaNameAndReferenciaUuid(
+        TableName.RH_T_ABONOS_BENEFICIOS.name(), abono.getUuid());
+    if (anexos != null && !anexos.isEmpty()) {
+      anexos.forEach(d -> d.setEstado(Estado.E));
+      documentoEntityRepository.saveAll(anexos);
+    }
+
+    for (var estado : List.of(Estado.P, Estado.C))
+      funcionarioRules.getValidacaoByReferenciaUuid(abono.getUuid(), estado, TipoAcao.INSERT, Referencia.BAIXA_MEDICA)
+          .ifPresent(v -> {
+            v.setEstado(Estado.E);
+            validacaoRepository.save(v);
+          });
+  }
+
 }

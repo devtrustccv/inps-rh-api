@@ -51,6 +51,8 @@ public interface ValidacaoEntityRepository extends JpaRepository<ValidacaoEntity
   /** Como acima, mas pela referência UUID (ex.: renovações de um contrato = contrato.uuid). */
   long countByReferenciaUuidAndReferenciaNameAndTipoAccaoAndEstado(java.util.UUID referenciaUuid, String referenciaName, String tipoAccao, Estado estado);
 
+  java.util.List<ValidacaoEntity> findAllByReferenciaNameAndTipoAccaoAndEstado(String referenciaName, String tipoAccao, Estado estado);
+
   @Modifying
   @Transactional
   @Query("""

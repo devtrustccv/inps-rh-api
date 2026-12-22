@@ -104,6 +104,9 @@ public class DispensaReadService {
           predicates.add(cb.equal(root.get("estado"), estado));
         } catch (IllegalArgumentException ignored) {
         }
+      } else {
+        // Sem filtro de estado, as eliminadas não aparecem.
+        predicates.add(cb.notEqual(root.get("estado"), Estado.E));
       }
 
       if (query.getDirecao() != null) {

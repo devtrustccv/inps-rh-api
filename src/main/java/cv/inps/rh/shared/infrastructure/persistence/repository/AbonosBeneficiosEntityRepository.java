@@ -56,6 +56,7 @@ public interface AbonosBeneficiosEntityRepository extends
       LEFT JOIN cv.vinculoId vin
       LEFT JOIN tr.cargoId cg
       WHERE tr.funId.id = f.id AND tr.estActAdm = 1
+          AND t.estado <> cv.inps.rh.shared.application.constants.Estado.E
           AND (:nomefuncionario IS NULL OR LOWER(f.nome) LIKE LOWER(CONCAT('%', :nomefuncionario, '%')))
           AND (:startDate IS NULL OR t.dataInicio = :startDate)
           AND (:endDate IS NULL OR t.dataFim = :endDate)
