@@ -7,7 +7,9 @@ import cv.igrp.framework.core.domain.CommandBus;
 import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.processamento.application.commands.CriarBaixaMedicaCommand;
+import cv.inps.rh.processamento.application.commands.EditarLicencaSemVencimentoCommand;
 import cv.inps.rh.processamento.application.commands.EliminarBaixaMedicaCommand;
+import cv.inps.rh.processamento.application.commands.EliminarLicencaSemVencimentoCommand;
 import cv.inps.rh.processamento.application.commands.ImportarMovimentosCommand;
 import cv.inps.rh.processamento.application.commands.ValidarBaixaMedicaCommand;
 import cv.inps.rh.processamento.application.commands.ValidarMovimentoImportadoCommand;
@@ -287,6 +289,45 @@ public class ColaboradorController {
         @PathVariable(value = "abonoId") String abonoId
     ) {
         final var command = new EliminarBaixaMedicaCommand(abonoId);
+
+        return commandBus.send(command);
+    }
+
+    @PutMapping(value = "licensa-sem-vencimento/{licencaUuid}")
+    @Operation(
+        summary = "Editar licenca sem vencimento",
+        description = "Editar licenca sem vencimento",
+        responses = {
+            @ApiResponse(
+                responseCode = "200",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = String.class))
+            ),
+        }
+    )
+    public ResponseEntity<java.util.Map<String, ?>> editarLicencaSemVencimento(
+        @Valid @RequestBody LicencaSemVencimentoEdicaoDTO editarLicencaSemVencimentoRequest,
+        @PathVariable(value = "licencaUuid") String licencaUuid
+    ) {
+        final var command = new EditarLicencaSemVencimentoCommand(editarLicencaSemVencimentoRequest, licencaUuid);
+
+        return commandBus.send(command);
+    }
+
+    @DeleteMapping(value = "licensa-sem-vencimento/{licencaUuid}")
+    @Operation(
+        summary = "Eliminar licenca sem vencimento",
+        description = "Eliminar licenca sem vencimento",
+        responses = {
+            @ApiResponse(
+                responseCode = "200",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = String.class))
+            ),
+        }
+    )
+    public ResponseEntity<java.util.Map<String, ?>> eliminarLicencaSemVencimento(
+        @PathVariable(value = "licencaUuid") String licencaUuid
+    ) {
+        final var command = new EliminarLicencaSemVencimentoCommand(licencaUuid);
 
         return commandBus.send(command);
     }
