@@ -1132,6 +1132,156 @@ public class AssiduidadeController {
 
   }
 
+   @DeleteMapping(
+   value = "dispensa/{dispensaId}"
+  )
+  @Operation(
+    summary = "Eliminar dispensa",
+    description = "Eliminar dispensa",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> eliminarDispensa(
+    @PathVariable(value = "dispensaId") String dispensaId)
+  {
+
+      final var command = new EliminarDispensaCommand(dispensaId);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "hora-extra/{pedidoId}"
+  )
+  @Operation(
+    summary = "Eliminar hora extra",
+    description = "Eliminar hora extra",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> eliminarHoraExtra(
+    @PathVariable(value = "pedidoId") String pedidoId)
+  {
+
+      final var command = new EliminarHoraExtraCommand(pedidoId);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "feria/{pedidoId}"
+  )
+  @Operation(
+    summary = "Eliminar pedido feria",
+    description = "Eliminar pedido feria",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> eliminarPedidoFeria(
+    @PathVariable(value = "pedidoId") String pedidoId)
+  {
+
+      final var command = new EliminarPedidoFeriaCommand(pedidoId);
+
+      return commandBus.send(command);
+
+  }
+
+   @PutMapping(
+   value = "eliminacao/{validacaoId}"
+  )
+  @Operation(
+    summary = "Decidir eliminacao",
+    description = "Decidir eliminacao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = String.class,
+                  type = "String")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<Map<String, ?>> decidirEliminacao(@Valid @RequestBody DecisaoEliminacaoDTO decidirEliminacaoRequest
+    , @PathVariable(value = "validacaoId") String validacaoId)
+  {
+
+      final var command = new DecidirEliminacaoCommand(decidirEliminacaoRequest, validacaoId);
+
+      return commandBus.send(command);
+
+  }
+
+   @GetMapping(
+   value = "eliminacao/pendentes"
+  )
+  @Operation(
+    summary = "Get eliminacoes pendentes",
+    description = "Get eliminacoes pendentes",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = EliminacaoPendenteDTO.class,
+                  type = "array")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<java.util.List<EliminacaoPendenteDTO>> getEliminacoesPendentes(
+    @RequestParam(value = "referencia") String referencia)
+  {
+
+      final var query = new GetEliminacoesPendentesQuery(referencia);
+
+      return queryBus.handle(query);
+
+  }
+
   @PostMapping(
     value = "feria/direito-ferias/{funcionarioId}"
   )

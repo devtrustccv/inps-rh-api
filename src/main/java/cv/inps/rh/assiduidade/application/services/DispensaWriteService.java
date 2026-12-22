@@ -1,6 +1,7 @@
 package cv.inps.rh.assiduidade.application.services;
 
 import com.github.f4b6a3.uuid.UuidCreator;
+import cv.inps.rh.assiduidade.application.commands.EliminarDispensaCommand;
 import cv.inps.rh.assiduidade.application.commands.MarcarDispensaCommand;
 import cv.inps.rh.assiduidade.application.commands.UpdateDispensaCommand;
 import cv.inps.rh.assiduidade.application.commands.ValidarDispensaCommand;
@@ -15,6 +16,8 @@ import cv.inps.rh.shared.application.constants.custom.TipoAcao;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.domain.service.OrdemServicoWriteService;
 import cv.inps.rh.shared.domain.service.SaldoLockService;
+import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
+import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.TimeUtils;
@@ -28,7 +31,7 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-public class DispensaWriteService {
+public class DispensaWriteService implements EliminacaoPorValidacao {
 
   private final DispensaEntityRepository dispensaRepository;
   private final PedidoEntityRepository pedidoRepository;
@@ -44,6 +47,7 @@ public class DispensaWriteService {
   private final DispensaHorasService dispensaHorasService;
   private final OrdemServicoWriteService ordemServicoWriteService;
   private final SaldoLockService saldoLockService;
+  private final PedidoEliminacaoService pedidoEliminacaoService;
 
 
 
@@ -161,6 +165,8 @@ public class DispensaWriteService {
         .orElseThrow(() -> IgrpResponseStatusException.notFound(
             "Dispensa não encontrada para esse pedido",
             command.getPedidoId()));
+
+    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
 
     var pedido = dispensa.getPedidoId();
     if (pedido == null)
@@ -282,6 +288,8 @@ public class DispensaWriteService {
         .orElseThrow(() -> IgrpResponseStatusException.notFound("Dispensa nao encontrada",
             command.getDispensaId()));
 
+    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
+
     var pedido = dispensa.getPedidoId();
     if (pedido == null)
       throw IgrpResponseStatusException.badRequest("Pedido sem colaborador associado");
@@ -360,5 +368,85 @@ public class DispensaWriteService {
     return resp;
   }
 
+
+
+  // ----------------------------------------------------------------
+  // Eliminar (folha de transações: "Eliminar Dispensa. Deve passar por validação")
+  // ----------------------------------------------------------------
+
+  /**
+   * Pendente (P/C): ainda não foi despachada, sai logo. Validada (A): fica um pedido de eliminação
+   * para o validador decidir; até lá a dispensa continua a contar. Rejeitada ou eliminada não se mexe.
+   */
+  @Transactional
+  public Map<String, ?> eliminarDispensa(EliminarDispensaCommand command) {
+    if (!StringUtils.hasText(command.getDispensaId()))
+      throw IgrpResponseStatusException.badRequest("Identificador da Dispensa é obrigatório");
+    var dispensa = dispensaRepository.findByUuid(UUID.fromString(command.getDispensaId()))
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Dispensa nao encontrada",
+            command.getDispensaId()));
+
+    garantirEliminavel(dispensa);
+    pedidoEliminacaoService.garantirSemPendente(dispensa.getUuid(), Referencia.DISPENSA);
+
+    if (dispensa.getEstado() == Estado.P || dispensa.getEstado() == Estado.C) {
+      eliminarAgora(dispensa);
+      return PedidoEliminacaoService.resposta(true, dispensa.getUuid(), null);
+    }
+
+    var funcionario = dispensa.getPedidoId() != null ? dispensa.getPedidoId().getFunId() : null;
+    var pedido = pedidoEliminacaoService.pedir(
+        funcionario, dispensa.getTiprelId(), Referencia.DISPENSA, dispensa.getId(), dispensa.getUuid());
+    return PedidoEliminacaoService.resposta(false, dispensa.getUuid(), pedido);
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.DISPENSA;
+  }
+
+  @Override
+  public void aplicarEliminacao(UUID referenciaUuid) {
+    var dispensa = dispensaRepository.findByUuid(referenciaUuid)
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Dispensa nao encontrada", String.valueOf(referenciaUuid)));
+    if (dispensa.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest("Esta dispensa já não está ativa e não pode ser eliminada.");
+    eliminarAgora(dispensa);
+  }
+
+  private void garantirEliminavel(DispensaEntity dispensa) {
+    if (dispensa.getEstado() == Estado.E)
+      throw IgrpResponseStatusException.badRequest("Esta dispensa já foi eliminada.");
+    if (dispensa.getEstado() == Estado.I)
+      throw IgrpResponseStatusException.badRequest(
+          "Esta dispensa foi rejeitada no despacho e não pode ser eliminada.");
+  }
+
+  /** Dispensa, pedido, anexos e ausência saem juntos: as horas deixam de contar no saldo do mês. */
+  private void eliminarAgora(DispensaEntity dispensa) {
+    dispensa.setEstado(Estado.E);
+    dispensaRepository.save(dispensa);
+
+    var anexos = documentoEntityRepository
+        .findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_DISPENSA.name(), dispensa.getUuid());
+    if (anexos != null && !anexos.isEmpty()) {
+      anexos.forEach(a -> a.setEstado(Estado.E));
+      documentoEntityRepository.saveAll(anexos);
+    }
+
+    var ausencias = ausenciaEntityRepository
+        .findAllByReferenciaNameAndReferenciaId(TableName.RH_T_DISPENSA.name(), dispensa.getId());
+    if (ausencias != null && !ausencias.isEmpty()) {
+      ausencias.forEach(a -> a.setEstado(Estado.E));
+      ausenciaEntityRepository.saveAll(ausencias);
+    }
+
+    var pedido = dispensa.getPedidoId();
+    if (pedido != null) {
+      pedido.setEstado(Estado.E.name());
+      pedido.setEtapa("FINALIZADO");
+      pedidoRepository.save(pedido);
+    }
+  }
 
 }

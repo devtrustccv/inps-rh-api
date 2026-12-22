@@ -2,6 +2,7 @@ package cv.inps.rh.assiduidade.application.services;
 
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.inps.rh.assiduidade.application.commands.AlterarPedidoFeriaCommand;
+import cv.inps.rh.assiduidade.application.commands.EliminarPedidoFeriaCommand;
 import cv.inps.rh.assiduidade.application.commands.MarcarFeriaCommand;
 import cv.inps.rh.assiduidade.application.commands.ValidarPedidoFeriaCommand;
 import cv.inps.rh.assiduidade.application.dto.PedidoFeriaReqDTO;
@@ -22,6 +23,8 @@ import cv.inps.rh.shared.application.services.EmailService;
 import cv.inps.rh.shared.domain.service.NotificacaoDestinatarioResolver;
 import cv.inps.rh.shared.domain.service.NotificacaoDispatchService;
 import cv.inps.rh.shared.domain.service.SaldoLockService;
+import cv.inps.rh.shared.domain.service.eliminacao.EliminacaoPorValidacao;
+import cv.inps.rh.shared.domain.service.eliminacao.PedidoEliminacaoService;
 import cv.inps.rh.assiduidade.application.commands.EnviarDireitoFeriasCommand;
 import lombok.RequiredArgsConstructor;
 import org.flywaydb.core.internal.util.CollectionsUtils;
@@ -43,7 +46,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class FeriaWriteService {
+public class FeriaWriteService implements EliminacaoPorValidacao {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(FeriaWriteService.class);
 
@@ -69,6 +72,7 @@ public class FeriaWriteService {
   private final NotificacaoDispatchService notificacaoDispatchService;
   private final NotificacaoDestinatarioResolver destinatarioResolver;
   private final SaldoLockService saldoLockService;
+  private final PedidoEliminacaoService pedidoEliminacaoService;
   private final cv.inps.rh.shared.infrastructure.persistence.repository.FeriasEntityRepository feriasEntityRepository;
 
 
@@ -364,6 +368,8 @@ public class FeriaWriteService {
     if (ferias.getEstado() == Estado.C)
       throw IgrpResponseStatusException.badRequest(
           "Pedido de férias devolvido para correção: corrija e reenvie-o pelo formulário de validação.");
+    if (ferias.getPedidoId() != null)
+      pedidoEliminacaoService.garantirSemPendente(ferias.getPedidoId().getUuid(), Referencia.FERIA);
 
     var funcionario = ferias.getFunId();
 
@@ -678,4 +684,103 @@ public class FeriaWriteService {
       documentoEntityRepository.saveAll(sincronizados);
     }
   }
+
+  // ----------------------------------------------------------------
+  // Eliminar (folha de transações: "Eliminar Pedido Féria. Deve passar por validação. Deve deixar
+  // eliminar somente caso não tenha substituição igual ou maior a 15 dias")
+  // ----------------------------------------------------------------
+
+  /** Dias a partir dos quais as férias admitem substituição — e deixam de se poder eliminar. */
+  private static final int DIAS_SUBSTITUICAO = 15;
+
+  /**
+   * Pendente (P/C): sai logo. Ativo (A): fica um pedido de eliminação para o validador decidir; até lá
+   * os dias continuam gastos. Férias com substituição de 15 dias ou mais não se eliminam: a
+   * substituição mexe no vencimento do substituto.
+   */
+  @Transactional
+  public Map<String, ?> eliminarPedidoFeria(EliminarPedidoFeriaCommand command) {
+    if (!StringUtils.hasText(command.getPedidoId()))
+      throw IgrpResponseStatusException.badRequest("Identificador do pedido é obrigatório");
+    var ferias = feriasGozadasRepository.findPedidoFeria(UuidCreator.fromString(command.getPedidoId()))
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Pedido de férias não encontrado"));
+
+    garantirFeriasEliminaveis(ferias);
+    var pedido = ferias.getPedidoId();
+    pedidoEliminacaoService.garantirSemPendente(pedido.getUuid(), Referencia.FERIA);
+
+    if (ferias.getEstado() == Estado.P || ferias.getEstado() == Estado.C) {
+      eliminarFeriasAgora(ferias);
+      return PedidoEliminacaoService.resposta(true, pedido.getUuid(), null);
+    }
+
+    var tiprel = funcionarioRules.getTipoRelacionamentoAtual(ferias.getFunId().getUuid());
+    var validacao = pedidoEliminacaoService.pedir(
+        ferias.getFunId(), tiprel, Referencia.FERIA, pedido.getId(), pedido.getUuid());
+    return PedidoEliminacaoService.resposta(false, pedido.getUuid(), validacao);
+  }
+
+  @Override
+  public Referencia referencia() {
+    return Referencia.FERIA;
+  }
+
+  @Override
+  public void aplicarEliminacao(UUID referenciaUuid) {
+    var ferias = feriasGozadasRepository.findPedidoFeria(referenciaUuid)
+        .orElseThrow(() -> IgrpResponseStatusException.notFound("Pedido de férias não encontrado"));
+    if (ferias.getEstado() != Estado.A)
+      throw IgrpResponseStatusException.badRequest("Estas férias já não estão ativas e não podem ser eliminadas.");
+    garantirFeriasEliminaveis(ferias);
+    eliminarFeriasAgora(ferias);
+  }
+
+  private void garantirFeriasEliminaveis(FeriasGozadasEntity ferias) {
+    if (ferias.getPedidoId() == null)
+      throw IgrpResponseStatusException.badRequest("Férias sem pedido associado.");
+    if (ferias.getEstado() == Estado.E)
+      throw IgrpResponseStatusException.badRequest("Este pedido de férias já foi eliminado.");
+    if (ferias.getEstado() == Estado.I)
+      throw IgrpResponseStatusException.badRequest(
+          "Este pedido de férias está inativo (rejeitado ou substituído por uma alteração) e não pode ser eliminado.");
+    if (ferias.getTiprelIdSubstituido() != null
+        && (ferias.getNumDia() == null || ferias.getNumDia() >= DIAS_SUBSTITUICAO))
+      throw IgrpResponseStatusException.badRequest(
+          "Estas férias têm substituição de " + DIAS_SUBSTITUICAO + " dias ou mais e não podem ser eliminadas.");
+  }
+
+  /** Férias, pedido, ausência, anexos e validação do registo saem juntos: os dias voltam ao saldo. */
+  private void eliminarFeriasAgora(FeriasGozadasEntity ferias) {
+    saldoLockService.lockColaborador(ferias.getFunId().getUuid());
+
+    ferias.setEstado(Estado.E);
+    feriasGozadasRepository.save(ferias);
+
+    var ausencias = ausenciaRepository
+        .findAllByReferenciaNameAndReferenciaId(TableName.RH_T_FERIAS_GOZADAS.name(), ferias.getId());
+    if (!ausencias.isEmpty()) {
+      ausencias.forEach(a -> a.setEstado(Estado.E));
+      ausenciaRepository.saveAll(ausencias);
+    }
+
+    var pedido = ferias.getPedidoId();
+    var anexos = documentoEntityRepository
+        .findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_FERIAS_GOZADAS.name(), pedido.getUuid());
+    if (anexos != null && !anexos.isEmpty()) {
+      anexos.forEach(a -> a.setEstado(Estado.E));
+      documentoEntityRepository.saveAll(anexos);
+    }
+
+    for (var estado : List.of(Estado.P, Estado.C))
+      funcionarioRules.getValidacaoByReferenciaUuid(pedido.getUuid(), estado, TipoAcao.INSERT, Referencia.FERIA)
+          .ifPresent(v -> {
+            v.setEstado(Estado.E);
+            validacaoEntityRepository.save(v);
+          });
+
+    pedido.setEstado(Estado.E.name());
+    pedido.setEtapa("FINALIZADO");
+    pedidoRepository.save(pedido);
+  }
+
 }
