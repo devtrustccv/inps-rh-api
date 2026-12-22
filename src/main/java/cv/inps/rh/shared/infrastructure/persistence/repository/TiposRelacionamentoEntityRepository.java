@@ -81,6 +81,9 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
 
   boolean existsBySituacLaboralId_IdAndIdNotAndEstadoNot(Long situacLaboralId, Long id, Estado estado);
 
+  /** As relações laborais (não eliminadas) que usam uma situação laboral. */
+  List<TiposRelacionamentoEntity> findAllBySituacLaboralId_IdAndEstadoNot(Long situacLaboralId, Estado estado);
+
   boolean existsByMobId_IdAndIdNotAndEstadoNot(Long mobId, Long id, Estado estado);
 
   boolean existsByCarreiraId_IdAndIdNotAndEstadoNot(Long carreiraId, Long id, Estado estado);
@@ -169,16 +172,27 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
                t.situacLaboralId.dataInicio,
                t.situacLaboralId.dataFim,
                t.funId.uuid,
-               t.funId.nome
+               t.funId.nome,
+               t.situacLaboralId.uuid,
+               CASE WHEN EXISTS (SELECT 1 FROM ProcessamentoFuncionarioEntity p
+                                  WHERE p.tiprel.situacLaboralId = t.situacLaboralId)
+                    THEN true ELSE false END,
+               CASE WHEN t.estActAdm = 1 THEN true ELSE false END,
+               t.situacLaboralId.obs
            )
       FROM TiposRelacionamentoEntity t
       WHERE
            (:directionId IS NULL OR t.mobId.instidId.id = :directionId)
+       AND (t.estado IS NULL OR t.estado <> cv.inps.rh.shared.application.constants.Estado.E)
+       AND (t.situacLaboralId.estado IS NULL OR t.situacLaboralId.estado <> cv.inps.rh.shared.application.constants.Estado.E)
        AND (:funcionario IS NULL OR LOWER(t.funId.nome) LIKE LOWER(CONCAT('%', :funcionario, '%')))
        AND (:startDate IS NULL OR t.situacLaboralId.dataInicio = :startDate)
        AND (:endDate IS NULL OR t.situacLaboralId.dataFim = :endDate)
        AND t.situacLaboralId.situacaoLaboralId.codigo = 'LIC_SV'
       """)
+  // TODO: a mesma licença aparece uma vez por relação laboral que a usa (a relação fechada pelo
+  //  registo e a nova, ou várias relações que partilham a situação). Passar a uma linha por
+  //  situação laboral LIC_SV. As ações Editar/Eliminar só aparecem na linha em vigor (emVigor).
   Page<ColaboradorResponseDTO> getListaColaboradores(
       @Param("directionId") Long directionId,
       @Param("funcionario") String funcionario,
