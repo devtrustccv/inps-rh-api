@@ -335,6 +335,39 @@
           }
         }
       }
+    },
+    {
+      "actionName": "eliminarContrato",
+      "path": "{idFuncionario}/contratos/{contratoId}",
+      "method": "DELETE",
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "SuccessResponse",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "none",
+                "module": "shared"
+              }
+            }
+          }
+        }
+      },
+      "pathVariables": [
+        {
+          "name": "idFuncionario",
+          "type": "string",
+          "isRequired": true
+        },
+        {
+          "name": "contratoId",
+          "type": "string",
+          "isRequired": true
+        }
+      ]
     }
   ],
   "id": "zt8ilwt31b-getListContratos-getListContratos-validarContrato-validarContrato-getContratoById-getContratoById-novoContrato-validarContrato-novoContrato-renovarContrato-renovarContrato-novoContrato-validarContrato-renovarContrato-validarRenovacaoContrato-renovarContrato-renovarContrato-validarContrato-validarRenovacaoContrato-getRenovacaoDetalhe-processarRenovacaoLote"
