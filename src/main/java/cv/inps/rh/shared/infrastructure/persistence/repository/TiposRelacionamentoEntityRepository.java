@@ -76,6 +76,18 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
    */
   Optional<TiposRelacionamentoEntity> findFirstByTiprelId_IdAndEstado(Long tiprelId, Estado estado);
 
+  /** Há algum registo da relação laboral construído sobre este (TIPREL_ID = este) nos estados dados. */
+  boolean existsByTiprelId_IdAndEstadoIn(Long tiprelId, java.util.Collection<Estado> estados);
+
+  boolean existsBySituacLaboralId_IdAndIdNotAndEstadoNot(Long situacLaboralId, Long id, Estado estado);
+
+  /** As relações laborais (não eliminadas) que usam uma situação laboral. */
+  List<TiposRelacionamentoEntity> findAllBySituacLaboralId_IdAndEstadoNot(Long situacLaboralId, Estado estado);
+
+  boolean existsByMobId_IdAndIdNotAndEstadoNot(Long mobId, Long id, Estado estado);
+
+  boolean existsByCarreiraId_IdAndIdNotAndEstadoNot(Long carreiraId, Long id, Estado estado);
+
   /** Movimentos de um colaborador por referente e estados (ex.: Gestão Laboral pendente/em correção). */
   List<TiposRelacionamentoEntity> findByFunId_UuidAndReferenteAndEstadoInOrderByIdDesc(
       UUID funUuid, String referente, java.util.Collection<Estado> estados);
@@ -151,25 +163,47 @@ public interface TiposRelacionamentoEntityRepository extends JpaRepository<Tipos
   @Query("""
       SELECT new cv.inps.rh.processamento.application.dto.ColaboradorResponseDTO(
                null,
-               t.situacLaboralId.estado,
-               t.mobId.instidId.nome,
-               t.mobId.secaoId.nome,
-               t.contrVinculoId.tpContratoId.nome,
-               t.cargoId.nome,
-               t.situacLaboralId.tipoSituacao,
-               t.situacLaboralId.dataInicio,
-               t.situacLaboralId.dataFim,
-               t.funId.uuid,
-               t.funId.nome
+               sl.estado,
+               inst.nome,
+               sec.nome,
+               tp.nome,
+               cg.nome,
+               sl.tipoSituacao,
+               sl.dataInicio,
+               sl.dataFim,
+               f.uuid,
+               f.nome,
+               sl.uuid,
+               CASE WHEN EXISTS (SELECT 1 FROM ProcessamentoFuncionarioEntity p
+                                  WHERE p.tiprel.situacLaboralId = sl)
+                    THEN true ELSE false END,
+               CASE WHEN t.estActAdm = 1 THEN true ELSE false END,
+               sl.obs
            )
       FROM TiposRelacionamentoEntity t
+      JOIN t.funId f
+      JOIN t.situacLaboralId sl
+      JOIN sl.situacaoLaboralId ps
+      LEFT JOIN t.mobId m
+      LEFT JOIN m.instidId inst
+      LEFT JOIN m.secaoId sec
+      LEFT JOIN t.contrVinculoId ctr
+      LEFT JOIN ctr.tpContratoId tp
+      LEFT JOIN t.cargoId cg
       WHERE
-           (:directionId IS NULL OR t.mobId.instidId.id = :directionId)
-       AND (:funcionario IS NULL OR LOWER(t.funId.nome) LIKE LOWER(CONCAT('%', :funcionario, '%')))
-       AND (:startDate IS NULL OR t.situacLaboralId.dataInicio = :startDate)
-       AND (:endDate IS NULL OR t.situacLaboralId.dataFim = :endDate)
-       AND t.situacLaboralId.situacaoLaboralId.codigo = 'LIC_SV'
+           (:directionId IS NULL OR inst.id = :directionId)
+       AND (t.estado IS NULL OR t.estado <> cv.inps.rh.shared.application.constants.Estado.E)
+       AND (sl.estado IS NULL OR sl.estado <> cv.inps.rh.shared.application.constants.Estado.E)
+       AND (:funcionario IS NULL OR LOWER(f.nome) LIKE LOWER(CONCAT('%', :funcionario, '%')))
+       AND (:startDate IS NULL OR sl.dataInicio = :startDate)
+       AND (:endDate IS NULL OR sl.dataFim = :endDate)
+       AND ps.codigo = 'LIC_SV'
       """)
+  // LEFT JOIN: sem cargo, secção ou contrato a licença tem de continuar na lista (os joins
+  //  implícitos t.cargoId.nome eram INNER e escondiam-na).
+  // TODO: a mesma licença aparece uma vez por relação laboral que a usa (a relação fechada pelo
+  //  registo e a nova, ou várias relações que partilham a situação). Passar a uma linha por
+  //  situação laboral LIC_SV. As ações Editar/Eliminar só aparecem na linha em vigor (emVigor).
   Page<ColaboradorResponseDTO> getListaColaboradores(
       @Param("directionId") Long directionId,
       @Param("funcionario") String funcionario,

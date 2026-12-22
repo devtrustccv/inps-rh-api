@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 public class AvaliacaoService {
 
   private static final String ESTADO_ATIVO = "A";
+  private static final String ESTADO_ELIMINADO = "E";
 
   /** Vínculo laboral "Efetivo" (RH_V_RELACAO_LABORAL.VINCULO_ID): só estes têm objectivos individuais. */
   private static final Long VINCULO_EFETIVO_ID = 1L;
@@ -280,6 +281,80 @@ public class AvaliacaoService {
     return sucesso(List.of(avaliacao.getUuid().toString()), "Avaliação final registada.");
   }
 
+  /**
+   * "Editar" da lista Avaliação Desempenho (spec transações): muda a nota da avaliação final
+   * directa (contratados, sem objectivos nem períodos). Só no ano corrente; a nota tem de caber
+   * na escala de avaliação activa, como no registo.
+   */
+  @Transactional
+  public ResponseEntity<SuccessResponseDTO> editarAvaliacaoFinal(String uuid, cv.inps.rh.avaliacao.application.dto.EditarAvaliacaoFinalDTO dto) {
+    var avaliacao = avaliacaoNaoEliminada(uuid);
+    if (avaliacao.getFuncionario() == null) {
+      throw IgrpResponseStatusException.badRequest("Só se edita aqui a avaliação final de um colaborador.");
+    }
+    garantirAnoCorrente(avaliacao, "editar");
+    if (!periodoService.detalhesDe(List.of(avaliacao.getId())).isEmpty()) {
+      throw IgrpResponseStatusException.badRequest(
+          "Esta avaliação tem períodos: a nota final resulta da avaliação de cada período e não se edita directamente.");
+    }
+
+    var nota = dto.getAvaliacaoFinal().setScale(2, java.math.RoundingMode.HALF_UP);
+    validarNaEscala(nota);
+    avaliacao.setAvaliacaoFinal(nota);
+    avaliacaoRepository.save(avaliacao);
+
+    return sucesso(List.of(avaliacao.getUuid().toString()), "Avaliação final actualizada.");
+  }
+
+  /**
+   * "Eliminar" da lista Definição De Objectivos Individual (spec transações): só no ano corrente.
+   * A avaliação do colaborador e os seus objectivos passam a ESTADO = 'E'; as listas e a
+   * verificação de duplicados ignoram-na, por isso o colaborador pode voltar a ser definido no ano.
+   */
+  @Transactional
+  public ResponseEntity<SuccessResponseDTO> eliminarDefinicaoObjetivo(String uuid) {
+    var avaliacao = avaliacaoNaoEliminada(uuid);
+    if (avaliacao.getFuncionario() == null) {
+      throw IgrpResponseStatusException.badRequest(
+          "Os objectivos comuns eliminam-se no ecrã Objectivos / Avaliação Comuns.");
+    }
+    garantirAnoCorrente(avaliacao, "eliminar");
+
+    var objectivos = objectivoRepository.findAllByAvaliacaoObj_IdIn(List.of(avaliacao.getId())).stream()
+        .filter(o -> !ESTADO_ELIMINADO.equalsIgnoreCase(o.getEstado()))
+        .toList();
+    objectivos.forEach(o -> o.setEstado(ESTADO_ELIMINADO));
+    objectivoRepository.saveAll(objectivos);
+    avaliacao.setEstado(ESTADO_ELIMINADO);
+    avaliacaoRepository.save(avaliacao);
+
+    return sucesso(List.of(avaliacao.getUuid().toString()),
+        "Definição de objectivos de " + avaliacao.getFuncionario().getNome() + " (" + avaliacao.getAno() + ") eliminada.");
+  }
+
+  private AvaliacaoEntity avaliacaoNaoEliminada(String uuid) {
+    UUID id;
+    try {
+      id = UUID.fromString(uuid);
+    } catch (IllegalArgumentException e) {
+      throw IgrpResponseStatusException.badRequest("Identificador inválido: " + uuid);
+    }
+    var avaliacao = avaliacaoRepository.findByUuidOrThrow(id);
+    if (ESTADO_ELIMINADO.equalsIgnoreCase(avaliacao.getEstado())) {
+      throw IgrpResponseStatusException.badRequest("Esta avaliação já foi eliminada.");
+    }
+    return avaliacao;
+  }
+
+  private void garantirAnoCorrente(AvaliacaoEntity avaliacao, String accao) {
+    var anoCorrente = java.time.LocalDate.now().getYear();
+    if (!Integer.valueOf(anoCorrente).equals(avaliacao.getAno())) {
+      throw IgrpResponseStatusException.badRequest(
+          "Só é possível " + accao + " avaliações do ano corrente (" + anoCorrente + "); esta é de "
+              + avaliacao.getAno() + ".");
+    }
+  }
+
   /** A nota tem de estar entre o mínimo e o máximo da escala de avaliação activa (sem escala: não negativa). */
   private void validarNaEscala(BigDecimal nota) {
     var activas = escalaAvaliacaoRepository.findAll().stream()
@@ -515,6 +590,9 @@ public class AvaliacaoService {
       }
       if (StringUtils.hasText(query.getEstado())) {
         predicates.add(cb.equal(root.get("estado"), query.getEstado()));
+      } else {
+        // As definições eliminadas (ESTADO = 'E') só aparecem se forem pedidas pelo filtro.
+        predicates.add(cb.or(cb.isNull(root.get("estado")), cb.notEqual(root.get("estado"), ESTADO_ELIMINADO)));
       }
       if (query.getInstitId() != null) {
         predicates.add(cb.equal(root.get("institId").get("id"), query.getInstitId()));

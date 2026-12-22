@@ -105,6 +105,10 @@ public class AlterarSituacaoLaboralWriteService {
     }
 
     // MAKER: guards do registo/reenvio.
+    // Licença S/Vencimento com eliminação pedida: a situação em vigor não muda até o validador decidir.
+    if (funcionarioRules.temValidacaoPendente(funcionario.getUuid(), TipoAcao.DELETE, Referencia.ESTADO_COLABORADOR))
+      throw IgrpResponseStatusException.badRequest(
+          "Existe um pedido de eliminação da situação laboral pendente de validação para este colaborador.");
     if (!estaPorCorrigir) {
       // M9 (QA 27/11): com uma alteração já pendente, avisa em vez de responder "sem alterações".
       if (funcionarioRules.temValidacaoPendente(funcionario.getUuid(), TipoAcao.UPDATE, Referencia.ESTADO_COLABORADOR))
@@ -203,6 +207,8 @@ public class AlterarSituacaoLaboralWriteService {
       // a repor como estava (valores "antes" congelados no detalhe da validação) e mantê-la activa;
       // antes ficava com a situação pedida (estado I) e o pedido seguinte dava "sem alterações".
       situacao.setEstado(Estado.A);
+      // Edição de uma Licença S/Vencimento rejeitada: ausência e relação acompanham as datas repostas.
+      sincronizarDatasDaSituacao(situacao, tiprelAtual);
     } else {
       situacao.setEstado(estado);
       situacao.setMotivoSitLabId(motivo);
@@ -511,7 +517,7 @@ public class AlterarSituacaoLaboralWriteService {
   }
 
   /** Congela o diff da situacao laboral em RH_T_VALIDACAO_DETALHE (uma linha por campo alterado). */
-  private void congelarDetalhe(ValidacaoEntity validacao,
+  void congelarDetalhe(ValidacaoEntity validacao,
       cv.inps.rh.shared.application.detalhe.DetalheAlteracoes.Estado antesDetalhe,
       SituacaoLaboralEntity situacao) {
     var campos = dossierCampos.situacaoLaboral();
@@ -538,6 +544,44 @@ public class AlterarSituacaoLaboralWriteService {
     ausencia.setReferenciaId(situacao.getId());
     ausencia.setEstado(Estado.P);
     ausenciaEntityRepository.save(ausencia);
+  }
+
+  /**
+   * A relação laboral foi aberta pelo registo desta situação (ramo "processado"): o registo fechou a
+   * relação anterior (DATA_FIM = início - 1, EST_ACT_ADM = 0) e criou esta, só para a situação nova.
+   * No ramo "não processado" a situação foi editada no próprio registo e a relação é a de antes.
+   */
+  boolean eNovaRelacaoDaSituacao(TiposRelacionamentoEntity tiprel, SituacaoLaboralEntity situacao) {
+    return tiprel != null && situacao != null
+        && tiprel.getSituacLaboralId() != null && Objects.equals(tiprel.getSituacLaboralId().getId(), situacao.getId())
+        && REFERENTE_SITUACAO.equals(tiprel.getReferente())
+        && "MUDANCA_SITUACAO_LABORAL".equals(tiprel.getTipoSituacao())
+        && tiprel.getTiprelId() != null
+        && Integer.valueOf(0).equals(tiprel.getTiprelId().getEstActAdm())
+        && !tiposRelacionamentoEntityRepository
+            .existsBySituacLaboralId_IdAndIdNotAndEstadoNot(situacao.getId(), tiprel.getId(), Estado.E);
+  }
+
+  /**
+   * As datas da situação (Licença S/Vencimento) mandam: a ausência criada no registo acompanha-as e, se
+   * a relação foi aberta por esta situação, também o início dela e o fim da relação anterior.
+   */
+  void sincronizarDatasDaSituacao(SituacaoLaboralEntity situacao, TiposRelacionamentoEntity tiprel) {
+    if (situacao == null || situacao.getId() == null) return;
+    ausenciaEntityRepository.findAllByReferenciaNameAndReferenciaId(REFERENTE_SITUACAO, situacao.getId()).stream()
+        .filter(a -> a.getEstado() != Estado.E)
+        .forEach(a -> {
+          a.setDataInicio(situacao.getDataInicio());
+          a.setDataFim(situacao.getDataFim());
+          ausenciaEntityRepository.save(a);
+        });
+    if (eNovaRelacaoDaSituacao(tiprel, situacao) && situacao.getDataInicio() != null) {
+      tiprel.setDataInicio(situacao.getDataInicio());
+      tiposRelacionamentoEntityRepository.save(tiprel);
+      var anterior = tiprel.getTiprelId();
+      anterior.setDataFim(situacao.getDataInicio().minusDays(1));
+      tiposRelacionamentoEntityRepository.save(anterior);
+    }
   }
 
   /** Copia as entradas RH_T_TIPREL_REM_PAG do tiprel de origem para o de destino (mesmos rem/pag). */
@@ -583,7 +627,7 @@ public class AlterarSituacaoLaboralWriteService {
    * Repõe na situação (editada in place pelo registo) os valores "antes" congelados em
    * RH_T_VALIDACAO_DETALHE. Só há linhas para os campos alterados; os restantes já estão iguais.
    */
-  private boolean reporSituacaoAnterior(SituacaoLaboralEntity situacao, ValidacaoEntity validacao) {
+  boolean reporSituacaoAnterior(SituacaoLaboralEntity situacao, ValidacaoEntity validacao) {
     if (situacao == null || validacao == null || validacao.getUuid() == null) return false;
     var detalhes = validacaoDetalheEntityRepository.findByValidacaoId_UuidIn(List.of(validacao.getUuid()));
     // Sem "antes" congelado (validações anteriores ao detalhe) não há como repor: mantém-se o

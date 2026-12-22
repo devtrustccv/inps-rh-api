@@ -600,4 +600,124 @@ public class AvaliacaoController {
 
   }
 
+   @PutMapping(
+   value = "objectivos-comuns/{ano}"
+  )
+  @Operation(
+    summary = "Editar objectivos comuns",
+    description = "Editar objectivos comuns",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> editarObjectivosComuns(@Valid @RequestBody EdicaoObjectivosComunsDTO editarObjectivosComunsRequest
+    , @PathVariable(value = "ano") Integer ano)
+  {
+
+      final var command = new EditarObjectivosComunsCommand(editarObjectivosComunsRequest, ano);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "objectivos-comuns/{ano}"
+  )
+  @Operation(
+    summary = "Eliminar objectivos comuns",
+    description = "Eliminar objectivos comuns",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> eliminarObjectivosComuns(
+    @PathVariable(value = "ano") Integer ano)
+  {
+
+      final var command = new EliminarObjectivosComunsCommand(ano);
+
+      return commandBus.send(command);
+
+  }
+
+   @DeleteMapping(
+   value = "objectivos/{uuid}"
+  )
+  @Operation(
+    summary = "Eliminar definicao objetivo",
+    description = "Eliminar definicao objetivo",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> eliminarDefinicaoObjetivo(
+    @PathVariable(value = "uuid") String uuid)
+  {
+
+      final var command = new EliminarDefinicaoObjetivoCommand(uuid);
+
+      return commandBus.send(command);
+
+  }
+
+   @PutMapping(
+   value = "avaliacao-final/{uuid}"
+  )
+  @Operation(
+    summary = "Editar avaliacao final",
+    description = "Editar avaliacao final",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> editarAvaliacaoFinal(@Valid @RequestBody EditarAvaliacaoFinalDTO editarAvaliacaoFinalRequest
+    , @PathVariable(value = "uuid") String uuid)
+  {
+
+      final var command = new EditarAvaliacaoFinalCommand(editarAvaliacaoFinalRequest, uuid);
+
+      return commandBus.send(command);
+
+  }
+
 }

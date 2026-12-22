@@ -53,4 +53,16 @@ public class ColaboradorResponseDTO {
 
   private String nomeFuncionario;
 
+
+  private UUID uuidLicenca;
+
+
+  private Boolean processada;
+
+
+  private Boolean emVigor;
+
+
+  private String observacaoLicenca;
+
 }

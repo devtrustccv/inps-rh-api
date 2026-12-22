@@ -127,6 +127,9 @@ public class FaltaReadService {
   private FaltaListDTO toDTO(VfaltaMensalEntity e) {
     var dto = new FaltaListDTO();
     dto.setNomeColaborador(e.getNomeFuncionario());
+    dto.setUuidFuncionario(e.getFuncionarioUuid());
+    dto.setAno(e.getAno());
+    dto.setMes(e.getMes());
     dto.setDirecao(e.getNomeDirecao());
     dto.setCategoria(e.getNomeCargo());
     dto.setDataInicio(e.getDataInicio() != null ? DateFormatter.localDateToString(e.getDataInicio()) : null);

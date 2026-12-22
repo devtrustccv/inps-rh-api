@@ -411,6 +411,34 @@
           "isRequired": true
         }
       ]
+    },
+    {
+      "actionName": "eliminarMissaoServico",
+      "path": "{id}",
+      "method": "DELETE",
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "SuccessResponse",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "none",
+                "module": "shared"
+              }
+            }
+          }
+        }
+      },
+      "pathVariables": [
+        {
+          "name": "id",
+          "type": "string",
+          "isRequired": true
+        }
+      ]
     }
   ],
   "id": "h8k8g5w99k-avancarAnaliseProcessoMissaoServico"

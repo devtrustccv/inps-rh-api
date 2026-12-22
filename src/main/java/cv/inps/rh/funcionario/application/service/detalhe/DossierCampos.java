@@ -6,6 +6,8 @@ import cv.inps.rh.shared.infrastructure.persistence.entity.CarreiraEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ContratoHistoricoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ContratoHistoricoEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DadosBancariosEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.DeclaracaoEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.DeclaracaoEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DadosBancariosEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DefPagamentoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DefPagamentoEntity_;
@@ -53,6 +55,7 @@ public class DossierCampos {
   public static final String T_DEF_REMUNERACOES = "RH_T_DEF_REMUNERACOES";
   public static final String T_DEF_PAGAMENTOS = "RH_T_DEF_PAGAMENTOS";
   public static final String T_CONTRATO_HISTORICO = "RH_T_CONTRATO_HISTORICO";
+  public static final String T_DECLARACAO = "RH_T_DECLARACAO";
   // Registo de colaborador: o dossie atravessa estas tabelas na mesma validacao.
   public static final String T_FUNCIONARIOS = "RH_T_FUNCIONARIOS";
   public static final String T_CONTRATO_VINCULO = "RH_T_CONTRATO_VINCULO";
@@ -189,6 +192,18 @@ public class DossierCampos {
 
   public Campos<DefPagamentoEntity> desconto() {
     return desconto.get();
+  }
+
+  private final Lazy<Campos<DeclaracaoEntity>> declaracao = Lazy.of(() ->
+      Campos.de(DeclaracaoEntity.class)
+          .campo(DeclaracaoEntity_.tipoDeclaracao, "Tipo de declaração")
+          .campo(DeclaracaoEntity_.finalidade, "Finalidade")
+          .campo(DeclaracaoEntity_.entidadeDestinado, "Entidade destinatária")
+          .data(DeclaracaoEntity_.dataPedido, "Data do pedido")
+          .campo(DeclaracaoEntity_.obs, "Descrição do pedido"));
+
+  public Campos<DeclaracaoEntity> declaracao() {
+    return declaracao.get();
   }
 
   public Campos<ContratoHistoricoEntity> renovacaoContrato() {

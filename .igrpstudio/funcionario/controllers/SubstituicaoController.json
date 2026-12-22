@@ -207,6 +207,39 @@
           "isRequired": true
         }
       ]
+    },
+    {
+      "actionName": "eliminarSubstituicao",
+      "path": "{idFuncionario}/substituicoes/{substituicaoId}",
+      "method": "DELETE",
+      "responses": {
+        "200": {
+          "name": "OK",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "SuccessResponse",
+                "objectType": "dto",
+                "name": "data",
+                "collectionType": "none",
+                "module": "shared"
+              }
+            }
+          }
+        }
+      },
+      "pathVariables": [
+        {
+          "name": "idFuncionario",
+          "type": "string",
+          "isRequired": true
+        },
+        {
+          "name": "substituicaoId",
+          "type": "string",
+          "isRequired": true
+        }
+      ]
     }
   ],
   "id": "alqrgnd0ly-registarSubstituicao-listaSubstituicao-registarSubstituicao-validarSubstituicao-listaSubstituicao"

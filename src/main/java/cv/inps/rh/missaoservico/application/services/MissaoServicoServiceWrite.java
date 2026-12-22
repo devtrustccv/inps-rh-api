@@ -36,6 +36,7 @@ public class MissaoServicoServiceWrite {
 
   private static final String ESTADO_ATIVO = "A";
   private static final String ESTADO_INATIVO = "I";
+  private static final String ESTADO_ELIMINADO = "E";
   private static final Integer DESTINO_NACIONAL = 1;
   private static final Integer DESTINO_ESTRANGEIRO = 2;
   private static final String ETAPA_1 = "SUBMISSAO";
@@ -243,6 +244,54 @@ public class MissaoServicoServiceWrite {
     missao.setEstado(ESTADO_INATIVO);
     missaoServicoRepository.save(missao);
 
+    var colaboradoresAtivos = inativarDependentes(missaoUuid, Estado.I);
+
+    if (notificar) {
+      persistirNotificacaoCancelamento(missao, dto, colaboradoresAtivos);
+    }
+
+    return ResponseEntity.ok(sucesso(missao, "Missão cancelada"));
+  }
+
+  /**
+   * Eliminar Missão (lista geral): só enquanto nenhum processo saiu da sua primeira etapa — depois
+   * disso já há prestadores, requisições ou pareceres e a missão só pode ser cancelada.
+   *
+   * <p>Não apaga o registo: a missão fica com estado {@code E} (eliminado), deixa de aparecer na
+   * lista e os dependentes ficam inactivos, como no cancelamento. Não há notificação: a missão não
+   * chegou a avançar.
+   */
+  @Transactional
+  public ResponseEntity<SuccessResponseDTO> eliminar(EliminarMissaoServicoCommand command) {
+    var missaoUuid = parseUuid(command != null ? command.getId() : null, "id");
+
+    var missao = missaoServicoRepository.findByUuidOrThrow(missaoUuid);
+    if (ESTADO_ELIMINADO.equals(missao.getEstado())) {
+      throw IgrpResponseStatusException.badRequest("A missão já foi eliminada");
+    }
+    if ("FINALIZADO".equals(missao.getEstado())) {
+      throw IgrpResponseStatusException.badRequest("A missão está finalizada e não pode ser eliminada");
+    }
+    if (temProcessoIniciado(missao)) {
+      throw IgrpResponseStatusException.badRequest(
+          "A missão já tem processos iniciados e não pode ser eliminada. Pode cancelá-la.");
+    }
+
+    missao.setEstado(ESTADO_ELIMINADO);
+    missaoServicoRepository.save(missao);
+
+    inativarDependentes(missaoUuid, Estado.E);
+
+    return ResponseEntity.ok(sucesso(missao, "Missão eliminada"));
+  }
+
+  /**
+   * Inactiva tudo o que pende da missão (colaboradores, prestadores, logística, requisições,
+   * pareceres, avaliações, processos) e marca os seus documentos com {@code estadoDocumentos}.
+   *
+   * @return os colaboradores que estavam activos antes da inactivação
+   */
+  private List<MissaoColaboradorEntity> inativarDependentes(UUID missaoUuid, Estado estadoDocumentos) {
     var colaboradores = missaoColaboradorRepository.findAllByMissaoServId_Uuid(missaoUuid);
     // Só é avisado quem estava na missão: um colaborador já retirado não tem de saber do cancelamento.
     var colaboradoresAtivos = colaboradores.stream().filter(c -> ESTADO_ATIVO.equals(c.getEstado())).toList();
@@ -296,15 +345,11 @@ public class MissaoServicoServiceWrite {
     var documentos = documentoRepository.findAllByReferenciaNameAndReferenciaUuid(TableName.RH_T_MISSAO_SERVICO.name(),
         missaoUuid);
     if (!CollectionUtils.isEmpty(documentos)) {
-      documentos.forEach(d -> d.setEstado(Estado.I));
+      documentos.forEach(d -> d.setEstado(estadoDocumentos));
       documentoRepository.saveAll(documentos);
     }
 
-    if (notificar) {
-      persistirNotificacaoCancelamento(missao, dto, colaboradoresAtivos);
-    }
-
-    return ResponseEntity.ok(sucesso(missao, "Missão cancelada"));
+    return colaboradoresAtivos;
   }
 
   private static SuccessResponseDTO sucesso(MissaoServicoEntity missao, String mensagem) {
@@ -643,16 +688,14 @@ public class MissaoServicoServiceWrite {
    * Missões sem processos (modelo antigo) usam a etapa da missão.
    */
   private boolean deveNotificarCancelamento(MissaoServicoEntity missao) {
+    return temProcessoIniciado(missao);
+  }
+
+  private boolean temProcessoIniciado(MissaoServicoEntity missao) {
     if (missao == null)
       return false;
-    var processos = missaoProcessoRepository.findAllByMissaoServId_UuidOrderByIdAsc(missao.getUuid());
-    if (!processos.isEmpty()) {
-      return processos.stream().anyMatch(p ->
-          !percurso.primeiraEtapa(p).name().equals(p.getEtapa()));
-    }
-    if (!StringUtils.hasText(missao.getEtapa()))
-      return false;
-    return !ETAPA_1.equals(missao.getEtapa()) && !ETAPA_2.equals(missao.getEtapa());
+    return percurso.missaoIniciada(missao,
+        missaoProcessoRepository.findAllByMissaoServId_UuidOrderByIdAsc(missao.getUuid()));
   }
 
   private void persistirNotificacaoCancelamento(MissaoServicoEntity missao, MissaoCancelarRequestDTO dto,

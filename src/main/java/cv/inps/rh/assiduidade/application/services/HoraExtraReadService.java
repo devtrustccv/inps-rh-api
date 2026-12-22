@@ -117,6 +117,8 @@ public class HoraExtraReadService {
 
       if (StringUtils.hasText(query.getEstado()))
         predicates.add(cb.equal(root.get("estado"), query.getEstado()));
+      else // sem filtro de estado, os pedidos eliminados não aparecem
+        predicates.add(cb.notEqual(root.get("estado"), "E"));
 
       // Sobreposição, não contenção: um pedido de 20/01 a 10/03 tem de aparecer
       // ao filtrar por Fevereiro.
