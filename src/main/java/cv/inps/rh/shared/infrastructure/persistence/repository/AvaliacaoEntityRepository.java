@@ -32,9 +32,38 @@ public interface AvaliacaoEntityRepository extends
          * parametrização de componentes: uma vez definido um objectivo no ano, o ciclo
          * já não pode ser desligado.
          */
-        boolean existsByAno(Integer ano);
+        @Query("""
+                            SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END
+                              FROM AvaliacaoEntity a
+                             WHERE a.ano = :ano
+                               AND (a.estado IS NULL OR a.estado <> 'E')
+                        """)
+        boolean existsByAno(@Param("ano") Integer ano);
 
-        List<AvaliacaoEntity> findAllByFuncionario_IdAndAno(Long funId, Integer ano);
+        /** As avaliações do colaborador no ano, sem as eliminadas (ESTADO = 'E'). */
+        @Query("""
+                            SELECT a FROM AvaliacaoEntity a
+                             WHERE a.funcionario.id = :funId
+                               AND a.ano = :ano
+                               AND (a.estado IS NULL OR a.estado <> 'E')
+                        """)
+        List<AvaliacaoEntity> findAllByFuncionario_IdAndAno(@Param("funId") Long funId, @Param("ano") Integer ano);
+
+        /**
+         * Os anos, de entre {@code anos}, com definição de objectivos individual: uma avaliação de
+         * colaborador, não eliminada, com objectivos ou períodos. A avaliação final directa
+         * (contratados) não tem nenhum dos dois e não conta. Enquanto um ano não tiver nenhuma,
+         * os objectivos comuns desse ano podem ser editados ou eliminados.
+         */
+        @Query("""
+                            SELECT DISTINCT a.ano FROM AvaliacaoEntity a
+                             WHERE a.ano IN :anos
+                               AND a.funcionario IS NOT NULL
+                               AND (a.estado IS NULL OR a.estado <> 'E')
+                               AND (EXISTS (SELECT 1 FROM AvaliacaoObjectivoEntity o WHERE o.avaliacaoObj = a)
+                                    OR EXISTS (SELECT 1 FROM AvaliacaoDetalheEntity d WHERE d.avaliacao = a))
+                        """)
+        List<Integer> findAnosComDefinicaoIndividual(@Param("anos") List<Integer> anos);
 
         /**
          * A avaliação de objectivos comuns de um ano e abrangência. Não tem colaborador, e a
@@ -46,6 +75,7 @@ public interface AvaliacaoEntityRepository extends
                              WHERE a.ano = :ano
                                AND UPPER(a.abrangencia) = UPPER(:abrangencia)
                                AND a.funcionario IS NULL
+                               AND (a.estado IS NULL OR a.estado <> 'E')
                                AND ((:institId IS NULL AND a.institId IS NULL)
                                     OR a.institId.id = :institId)
                         """)
