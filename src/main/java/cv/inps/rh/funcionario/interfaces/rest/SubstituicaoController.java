@@ -6,6 +6,7 @@ package cv.inps.rh.funcionario.interfaces.rest;
 import cv.igrp.framework.core.domain.CommandBus;
 import cv.igrp.framework.core.domain.QueryBus;
 import cv.igrp.framework.stereotype.IgrpController;
+import cv.inps.rh.funcionario.application.commands.EliminarSubstituicaoCommand;
 import cv.inps.rh.funcionario.application.commands.RegistarSubstituicaoCommand;
 import cv.inps.rh.funcionario.application.commands.ValidarSubstituicaoCommand;
 import cv.inps.rh.funcionario.application.dto.CalcularSubstituicaoResponseDTO;
@@ -198,4 +199,34 @@ public class SubstituicaoController {
 
   }
 
+   @DeleteMapping(
+   value = "{idFuncionario}/substituicoes/{substituicaoId}"
+  )
+  @Operation(
+    summary = "Eliminar substituicao",
+    description = "Eliminar substituicao",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          description = "",
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+  public ResponseEntity<SuccessResponseDTO> eliminarSubstituicao(
+    @PathVariable(value = "idFuncionario") String idFuncionario,@PathVariable(value = "substituicaoId") String substituicaoId)
+  {
+
+      final var command = new EliminarSubstituicaoCommand(idFuncionario, substituicaoId);
+
+       ResponseEntity<SuccessResponseDTO> response = commandBus.send(command);
+
+       return response;
+  }
 }

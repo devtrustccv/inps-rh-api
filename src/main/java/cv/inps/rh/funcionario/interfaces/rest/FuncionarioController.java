@@ -561,4 +561,33 @@ public class FuncionarioController {
        return response;
   }
 
+   @PutMapping(
+   value = "validacoes/{idValidacao}/eliminacao"
+  )
+  @Operation(
+    summary = "Validar eliminacao",
+    description = "Decisao do validador sobre um pedido de eliminacao (validacao DELETE): SIM elimina o registo, NAO mantem-no",
+    responses = {
+      @ApiResponse(
+          responseCode = "200",
+          description = "",
+          content = @Content(
+              mediaType = "application/json",
+              schema = @Schema(
+                  implementation = SuccessResponseDTO.class,
+                  type = "object")
+          )
+      )
+    }
+  )
+
+   public ResponseEntity<SuccessResponseDTO> validarEliminacao(@Valid @RequestBody ValidarEliminacaoRequestDTO validarEliminacaoRequest
+    , @PathVariable(value = "idValidacao") String idValidacao)
+  {
+
+      final var command = new ValidarEliminacaoCommand(validarEliminacaoRequest, idValidacao);
+
+      return commandBus.send(command);
+
+  }
 }

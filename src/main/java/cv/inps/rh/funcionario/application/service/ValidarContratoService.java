@@ -303,6 +303,66 @@ public class ValidarContratoService {
   }
 
 
+  /**
+   * "Eliminar Contrato" (folha de transações). Só um Novo Contrato ainda por validar (P) ou devolvido
+   * para correção (C): desfaz-se o registo como numa rejeição (o vínculo anterior volta a ser o último),
+   * mas tudo o que o registo criou fica E. Um contrato validado tem sempre dependentes — situação
+   * laboral, mobilidade, vínculo e, com salário, os movimentos do vínculo — por isso não se elimina:
+   * desativa-se.
+   */
+  @Transactional
+  public SuccessResponseDTO eliminar(String idFuncionario, String contratoId) {
+    var funcionario = funcionarioEntityRepository.findByUuidOrThrow(IdentificadorUnico.from(idFuncionario).valor());
+    var contratoUuid = IdentificadorUnico.from(contratoId).valor();
+    var contrato = funcionario.getContratos().stream()
+        .filter(c -> c != null && contratoUuid.equals(c.getUuid()))
+        .findFirst()
+        .orElseThrow(() -> IgrpResponseStatusException.badRequest("O contrato indicado não pertence ao colaborador."));
+
+    if (contrato.getEstado() == Estado.A || contrato.getEstado() == Estado.I)
+      throw IgrpResponseStatusException.badRequest(
+          "Um contrato validado não pode ser eliminado: tem situação laboral, mobilidade e vínculo associados. Pode desativá-lo.");
+    if (contrato.getEstado() != Estado.P && contrato.getEstado() != Estado.C)
+      throw IgrpResponseStatusException.badRequest("Este contrato não pode ser eliminado.");
+
+    var tiprel = funcionarioRules.getTiprelContratoEmValidacao(funcionario.getUuid());
+    if (tiprel == null || tiprel.getContrVinculoId() == null || !contratoUuid.equals(tiprel.getContrVinculoId().getUuid()))
+      throw IgrpResponseStatusException.badRequest(
+          "Este contrato faz parte do registo do colaborador: elimine-o na validação do registo.");
+
+    var antigo = tiprel.getTiprelId();
+    tiprel.setEstado(Estado.E);
+    contratoHistoricoWriteService.transicionarEstado(contrato, Estado.E);
+    if (tiprel.getMobId() != null && !mobilidadeMapper.partilhadaComAnterior(tiprel))
+      tiprel.getMobId().setEstado(Estado.E);
+    var carreira = tiprel.getCarreiraId();
+    if (carreira != null && (antigo == null || antigo.getCarreiraId() == null
+        || !Objects.equals(antigo.getCarreiraId().getId(), carreira.getId())))
+      carreira.setEstado(Estado.E);
+    var regime = tiprel.getRegimeId();
+    if (regime != null && (antigo == null || antigo.getRegimeId() == null
+        || !Objects.equals(antigo.getRegimeId().getId(), regime.getId())))
+      regime.setEstado(Estado.E);
+    if (tiprel.getSituacLaboralId() != null) tiprel.getSituacLaboralId().setEstado(Estado.E);
+
+    // Só os movimentos deste contrato (associados ao tiprel novo), não os pendentes de outros registos.
+    funcionarioRules.getRemuneracoesAssociados(tiprel.getId()).stream()
+        .filter(r -> r.getEstado() == Estado.P || r.getEstado() == Estado.C)
+        .forEach(r -> r.setEstado(Estado.E));
+    funcionarioRules.getPagamentosDescontosAssociados(tiprel.getId()).stream()
+        .filter(pg -> pg.getEstado() == Estado.P || pg.getEstado() == Estado.C)
+        .forEach(pg -> pg.setEstado(Estado.E));
+
+    for (var estado : List.of(Estado.P, Estado.C))
+      funcionarioRules.getValidacao(funcionario.getUuid(), estado, TipoAcao.INSERT, Referencia.CONTRATO)
+          .ifPresent(v -> v.setEstado(Estado.E));
+
+    marcarAlertaConversao(antigo != null ? antigo.getContrVinculoId() : null, false);
+    reverterRegistoNovoContrato(tiprel);
+    funcionarioEntityRepository.saveAndFlush(funcionario);
+    return new SuccessResponseDTO(true, contrato.getUuid().toString(), "Contrato eliminado.", List.of());
+  }
+
   /** Subsidios (def_remuneracoes) e encargos (def_pagamentos) manuais pendentes seguem a validacao. */
   private void transicionarManuaisPendentes(FuncionarioEntity funcionario, Estado estado) {
     if (funcionario.getDefinicoesRenumeracoes() != null)
