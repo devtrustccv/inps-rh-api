@@ -11,6 +11,8 @@ public class GetDetalhesSoatQuery implements Query {
 
   @NotBlank(message = "SoatId is required")
   private String soatId;
+  private Long direcaoId;
+
   private Integer page;
   private Integer size;
 }

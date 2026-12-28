@@ -4,6 +4,13 @@
   "name": "SoatStatus",
   "values": [
     {
+      "name": "P",
+      "attributes": [
+        "P",
+        "Pendente"
+      ]
+    },
+    {
       "name": "F",
       "attributes": [
         "F",

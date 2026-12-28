@@ -1,6 +1,7 @@
 package cv.inps.rh.processamento.application.dto;
 
 import cv.igrp.framework.stereotype.IgrpDTO;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -10,6 +11,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -48,4 +50,8 @@ public class DadosInstituicaoRequestDTO {
   private String morada;
 
   private Long concelhoId;
+
+  /** Ausente (null): mantém as apólices atuais. */
+  @Valid
+  private List<ApoliceDTO> apolices;
 }

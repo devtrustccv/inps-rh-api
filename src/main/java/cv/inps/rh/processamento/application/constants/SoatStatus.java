@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 
 public enum SoatStatus implements IgrpEnum<String> {
 
+  P("P", "Pendente"),
   F("F", "Finalizado"),
   A("A", "Activo");
 

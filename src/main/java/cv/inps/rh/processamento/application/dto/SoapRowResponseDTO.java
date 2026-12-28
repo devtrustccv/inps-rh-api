@@ -27,4 +27,7 @@ public class SoapRowResponseDTO {
 
   private String estado;
 
+  /** Código do estado (P, A, F), para o ecrã decidir as ações. */
+  private String estadoCodigo;
+
 }
