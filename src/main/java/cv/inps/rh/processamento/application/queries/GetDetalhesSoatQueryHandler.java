@@ -23,9 +23,9 @@ public class GetDetalhesSoatQueryHandler implements QueryHandler<GetDetalhesSoat
   @IgrpQueryHandler
   public ResponseEntity<WrapperListDTO> handle(GetDetalhesSoatQuery query) {
 
-    LOGGER.debug("GetListaAumentoSalarialQuery: {}", query);
+    LOGGER.debug("GetDetalhesSoatQuery: {}", query);
 
-    var data = service.getDetalhesSoat(query.getSoatId(), query.getPage(), query.getSize());
+    var data = service.getDetalhesSoat(query.getSoatId(), query.getDirecaoId(), query.getPage(), query.getSize());
 
     return ResponseEntity.ok(data);
   }

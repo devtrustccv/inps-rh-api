@@ -9,13 +9,17 @@ import cv.igrp.framework.stereotype.IgrpController;
 import cv.inps.rh.configuracao.application.services.model.WrapperListDTO;
 import cv.inps.rh.processamento.application.commands.CriarSoatCommand;
 import cv.inps.rh.processamento.application.commands.FinalizarSoatCommand;
+import cv.inps.rh.processamento.application.commands.RestaurarSoatCommand;
 import cv.inps.rh.processamento.application.commands.SalvarDadosInstituicaoCommand;
 import cv.inps.rh.processamento.application.commands.UpdateSoatDetalhesCommand;
+import cv.inps.rh.processamento.application.commands.ValidarDetalheSoatCommand;
 import cv.inps.rh.processamento.application.dto.DadosApoliceResponseDTO;
 import cv.inps.rh.processamento.application.dto.DadosInstituicaoRequestDTO;
 import cv.inps.rh.processamento.application.dto.DadosInstituicaoResponseDTO;
 import cv.inps.rh.processamento.application.dto.UpdateDetalheSoatRequestDTO;
 import cv.inps.rh.processamento.application.queries.*;
+import cv.inps.rh.shared.application.constants.EstadoValidacao;
+import cv.inps.rh.shared.application.dto.SuccessResponseDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -114,7 +118,7 @@ public class SoatController {
           )
       }
   )
-  public ResponseEntity<Void> criarSoat(
+  public ResponseEntity<SuccessResponseDTO> criarSoat(
       @RequestParam(value = "ano") Integer ano,
       @RequestParam(value = "mes") Integer mes
   ) {
@@ -215,11 +219,12 @@ public class SoatController {
   )
   public ResponseEntity<WrapperListDTO> getDetalhesSoat(
       @PathVariable(value = "soatId") String soatId,
+      @RequestParam(value = "direcaoId", required = false) Long direcaoId,
       @RequestParam(value = "page", required = false, defaultValue = "0") String page,
       @RequestParam(value = "size", required = false, defaultValue = "20") String size
   ) {
 
-    final var query = new GetDetalhesSoatQuery(soatId, Integer.valueOf(page), Integer.valueOf(size));
+    final var query = new GetDetalhesSoatQuery(soatId, direcaoId, Integer.valueOf(page), Integer.valueOf(size));
 
     return queryBus.handle(query);
   }
@@ -262,4 +267,37 @@ public class SoatController {
     return commandBus.send(command);
   }
 
+  @PostMapping("restaurar")
+  @Operation(summary = "Restaurar Soat", description = "Apaga as alterações e volta a gerar o SOAT do mês")
+  public ResponseEntity<SuccessResponseDTO> restaurarSoat(@RequestParam(value = "soatId") String soatId) {
+
+    return commandBus.send(new RestaurarSoatCommand(soatId));
+  }
+
+  @PostMapping("detalhes/{detalheId}/validar")
+  @Operation(summary = "Validar detalhe Soat", description = "Valida (SIM) ou rejeita (NAO) a alteração de um colaborador")
+  public ResponseEntity<SuccessResponseDTO> validarDetalheSoat(
+      @PathVariable(value = "detalheId") String detalheId,
+      @RequestParam(value = "decisao") EstadoValidacao decisao) {
+
+    return commandBus.send(new ValidarDetalheSoatCommand(detalheId, decisao));
+  }
+
+  @GetMapping("apolices")
+  @Operation(summary = "Lista apólices Soat", description = "Apólices ativas, uma linha por número")
+  public ResponseEntity<WrapperListDTO> getApolicesSoat(
+      @RequestParam(value = "page", required = false, defaultValue = "0") Integer page,
+      @RequestParam(value = "size", required = false, defaultValue = "20") Integer size) {
+
+    return queryBus.handle(new GetApolicesSoatQuery(page, size));
+  }
+
+  @GetMapping("ficheiro-excel")
+  @Operation(summary = "Download Soat Excel", description = "Ficheiro para a seguradora, com os colaboradores da apólice")
+  public ResponseEntity<byte[]> downloadFicheiroSoatExcel(
+      @RequestParam(value = "soatId") String soatId,
+      @RequestParam(value = "apoliceId") Long apoliceId) {
+
+    return queryBus.handle(new DownloadSoatExcelQuery(soatId, apoliceId));
+  }
 }

@@ -1,5 +1,7 @@
 package cv.inps.rh.processamento.application.dto;
 
+import java.math.BigDecimal;
+
 public record SoatPdfRowDTO(
     String nome,
     String tipoDocumento,
@@ -11,10 +13,10 @@ public record SoatPdfRowDTO(
     String situacao,
     String profissao,
     String aprendizEstagiario,
-    String horasSemana,
-    Long retribuicaoHoraDiaMes,
-    Long retribuicaoHoraDiarioMensal,
-    Long retribuicaoAnual,
+    BigDecimal horasSemana,
+    String retribuicaoHoraDiaMes,
+    BigDecimal retribuicaoHoraDiarioMensal,
+    BigDecimal retribuicaoAnual,
     String temporariamenteEstrangeiro,
     String observacoes
 ) {

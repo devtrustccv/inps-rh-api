@@ -28,6 +28,8 @@ public interface SoatEntityRepository extends
 
   Optional<SoatEntity> findByUuid(String uuid);
 
+  Optional<SoatEntity> findFirstByAnoReferenteAndMesReferenteOrderByIdDesc(Integer anoReferente, Integer mesReferente);
+
   default SoatEntity findByUuidOrThrow(String uuid) {
     return findByUuid(uuid)
         .orElseThrow(() -> IgrpResponseStatusException.notFound("SoatEntity not found for uuid: " + uuid));
@@ -38,17 +40,18 @@ public interface SoatEntityRepository extends
       from SoatEntity s
       where (:anoReferente is null or s.anoReferente = :anoReferente)
         and (:mesReferente is null or s.mesReferente = :mesReferente)
-      order by s.createdDate desc
+      order by s.anoReferente desc, s.mesReferente desc, s.id desc
       """)
   Page<SoatEntity> findSoatPage(
       @Param("anoReferente") Integer anoReferente,
       @Param("mesReferente") Integer mesReferente,
       Pageable pageable);
 
+  /** Soma os valores em vigor; as linhas por validar (P) entram à parte, com o valor anterior. */
   @Query("""
       select new cv.inps.rh.processamento.domain.service.model.SoatAggregateDTO(
           s.id,
-          coalesce(sum(d.vlRemunMan),  0.0BD),
+          coalesce(sum(case when d.estado = 'P' then 0.0BD else coalesce(d.vlRemunMan, d.vlRemunAuto) end), 0.0BD),
           count(distinct d.fun.id)
       )
       from SoatEntity s

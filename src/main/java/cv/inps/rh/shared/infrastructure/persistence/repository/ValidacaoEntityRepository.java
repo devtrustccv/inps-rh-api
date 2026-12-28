@@ -72,4 +72,15 @@ public interface ValidacaoEntityRepository extends JpaRepository<ValidacaoEntity
   /** Validações de um funcionário em certos estados e referências (guard "uma ação laboral de cada vez"). */
   List<ValidacaoEntity> findByFunId_UuidAndEstadoInAndReferenciaNameIn(UUID funUuid, java.util.Collection<Estado> estados,
       java.util.Collection<String> referencias);
+
+  /** SOAT restaurado: as linhas são apagadas e recriadas, logo as validações pendentes deixam de ter alvo. */
+  @Modifying
+  @Query("""
+      UPDATE ValidacaoEntity v
+         SET v.estado = cv.inps.rh.shared.application.constants.Estado.I
+       WHERE v.referenciaName = 'SOAT'
+         AND v.estado = cv.inps.rh.shared.application.constants.Estado.P
+         AND v.referenciaId IN (SELECT s.id FROM SoatDetalheEntity s WHERE s.soat.id = :soatId)
+      """)
+  int anularPendentesDeSoat(@Param("soatId") Long soatId);
 }
