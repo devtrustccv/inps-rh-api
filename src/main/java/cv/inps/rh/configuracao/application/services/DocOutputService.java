@@ -1,5 +1,6 @@
 package cv.inps.rh.configuracao.application.services;
 
+import cv.inps.rh.shared.util.PesquisaTexto;
 import com.github.f4b6a3.uuid.UuidCreator;
 import cv.inps.rh.configuracao.application.dto.DocOutputRequestDTO;
 import cv.inps.rh.configuracao.application.dto.WrapperDocOutputListDTO;
@@ -30,11 +31,24 @@ public class DocOutputService {
   private final DocOutputMapper mapper;
 
   public WrapperDocOutputListDTO findAll(String tipoDocumento, int pageNumber, int pageSize) {
+    return findAll(tipoDocumento, null, null, null, pageNumber, pageSize);
+  }
+
+  /**
+   * Lista com filtros: tipo de documento, título/assunto e assinado por (contém, sem distinguir
+   * maiúsculas nem acentos) e estado (por defeito só os ativos; editar cria uma versão nova e inativa a anterior).
+   */
+  public WrapperDocOutputListDTO findAll(String tipoDocumento, String titulo, String assinadoPor, String estado,
+      int pageNumber, int pageSize) {
     PageRequest pageRequest = PageRequest.of(pageNumber, pageSize);
 
     Specification<ParamDocOutputEntity> spec = (root, query, cb) -> {
       List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
-      predicates.add(cb.equal(root.get("estado"), "A")); // Regra: Listar apenas ativos
+      predicates.add(cb.equal(root.get("estado"), StringUtils.hasText(estado) ? estado : "A"));
+      PesquisaTexto.termos(titulo).forEach(t -> predicates.add(
+          cb.like(PesquisaTexto.normalizar(cb, root.get("titulo")), PesquisaTexto.contem(t), PesquisaTexto.ESCAPE)));
+      PesquisaTexto.termos(assinadoPor).forEach(t -> predicates.add(
+          cb.like(PesquisaTexto.normalizar(cb, root.get("assinadoPor")), PesquisaTexto.contem(t), PesquisaTexto.ESCAPE)));
 
       if (StringUtils.hasText(tipoDocumento)) {
         predicates.add(cb.equal(root.get("tipoDocumento"), tipoDocumento));

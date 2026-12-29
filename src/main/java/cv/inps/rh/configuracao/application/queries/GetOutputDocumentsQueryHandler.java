@@ -24,6 +24,9 @@ public class GetOutputDocumentsQueryHandler implements QueryHandler<GetOutputDoc
         LOGGER.debug("GetOutputDocumentsQuery: {}", query);
         WrapperDocOutputListDTO result = service.findAll(
                 query.getTipoDocumento(),
+                query.getTitulo(),
+                query.getAssinadoPor(),
+                query.getEstado(),
                 Integer.parseInt(query.getPageNumber()),
                 Integer.parseInt(query.getPageSize())
         );

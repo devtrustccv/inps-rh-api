@@ -23,4 +23,7 @@ public interface ParamPccsEntityRepository extends
   }
 
   Optional<ParamPccsEntity> findFirstByEstadoOrderByDataInicioDesc(Estado estado);
+
+  /** PCCS anterior a um novo: o mais recente, no estado indicado, que começa antes de {@code dataInicio}. */
+  Optional<ParamPccsEntity> findFirstByEstadoAndDataInicioBeforeOrderByDataInicioDesc(Estado estado, java.time.LocalDate dataInicio);
 }

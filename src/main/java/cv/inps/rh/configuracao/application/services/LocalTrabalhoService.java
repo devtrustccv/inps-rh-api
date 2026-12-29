@@ -11,6 +11,7 @@ import cv.inps.rh.configuracao.application.utils.ConfigurationUtils;
 import cv.inps.rh.shared.application.constants.Estado;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamLocalTrabEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.UpsEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamLocalTrabEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.repository.GeografiaEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.ParamLocalTrabEntityRepository;
@@ -127,8 +128,9 @@ public class LocalTrabalhoService extends ConfigurationProcess<LocalTrabalhoRequ
         predicates.add(cb.like(cb.lower(root.get(ParamLocalTrabEntity_.nomeNormalizado)), "%" + normalizeText + "%"));
       }
 
+      // upsId é a associação à UPS: compara pelo id da UPS (comparar a entidade com o Long dava 500).
       if (StringUtils.hasText(ups))
-        predicates.add(cb.equal(root.get(ParamLocalTrabEntity_.upsId), Long.valueOf(ups)));
+        predicates.add(cb.equal(root.get(ParamLocalTrabEntity_.upsId).get(UpsEntity_.id), Long.valueOf(ups)));
 
       return cb.and(predicates.toArray(new Predicate[0]));
     };

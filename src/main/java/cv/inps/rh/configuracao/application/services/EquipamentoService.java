@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.UUID;
 
 @Transactional
@@ -32,6 +33,8 @@ public class EquipamentoService {
     // Os equipamentos ficam associados à UPS do local; com a UPS opcional, um local sem UPS não os aceita.
     if (local.getUpsId() == null)
       throw IgrpResponseStatusException.badRequest("O local de trabalho não tem UPS: indique a UPS antes de associar equipamentos.");
+
+    validarIdsEquipamento(dto);
 
     var data = new ArrayList<EquipamentoEntity>();
 
@@ -84,5 +87,22 @@ public class EquipamentoService {
 
     return new EquipamentoListRequestDTO(response);
   }
-}
 
+  /**
+   * O ID_EQUIPAMENTO é único na BD (RH_ID_EQUIP_UNIQ): um id repetido, no pedido ou já gravado noutro
+   * equipamento, rebentava na gravação com 500. Responde 409 com o id em causa.
+   */
+  private void validarIdsEquipamento(EquipamentoListRequestDTO dto) {
+    var vistos = new HashSet<String>();
+    for (var obj : dto.getEquipamentos()) {
+      var idEquipamento = obj.getIdEquipamento() == null ? "" : obj.getIdEquipamento().trim();
+      obj.setIdEquipamento(idEquipamento);
+      var chave = idEquipamento.toUpperCase();
+      if (!vistos.add(chave))
+        throw IgrpResponseStatusException.conflict("O id de equipamento «" + idEquipamento + "» está repetido na lista.");
+      var uuid = StringUtils.hasText(obj.getId()) ? UUID.fromString(obj.getId()) : null;
+      if (equipamentoEntityRepository.existsIdEquipamentoDuplicado(chave, uuid))
+        throw IgrpResponseStatusException.conflict("Já existe um equipamento com o id «" + idEquipamento + "».");
+    }
+  }
+}

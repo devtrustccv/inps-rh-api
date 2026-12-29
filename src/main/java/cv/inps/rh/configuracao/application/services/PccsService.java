@@ -9,14 +9,23 @@ import cv.inps.rh.configuracao.application.services.engine.ConfigurationProcess;
 import cv.inps.rh.configuracao.application.services.model.WrapperListDTO;
 import cv.inps.rh.configuracao.application.utils.ConfigurationUtils;
 import cv.inps.rh.shared.application.constants.Estado;
+import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.*;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.PageMapper;
+import cv.inps.rh.shared.util.PesquisaTexto;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Validator;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -49,8 +58,12 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
 
     @Override
     public Object create(PccsRequestDTO dto) {
-        // busca o PCCS ativo antes de criar o novo para evitar auto-referência
-        var anteriorOpt = pccsRepository.findFirstByEstadoOrderByDataInicioDesc(Estado.A);
+        validarDatas(dto);
+        // Anterior = PCCS ativo mais recente que começa antes do novo (procurado antes de gravar o novo).
+        // Antes era o ativo com a data de início mais recente, fosse ela qual fosse: um PCCS com início
+        // anterior a outro fechava o PCCS errado, e a cópia vinha de um PCCS sem carreiras.
+        var anteriorOpt = pccsRepository.findFirstByEstadoAndDataInicioBeforeOrderByDataInicioDesc(
+            Estado.A, dto.getDataInicio());
 
         var pccs = new ParamPccsEntity();
         pccs.setUuid(UuidCreator.getTimeOrderedEpoch());
@@ -70,7 +83,7 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
             }
 
             if (Integer.valueOf(1).equals(dto.getFlgFecharAnterior())) {
-                fecharPccsAnterior(anterior);
+                fecharPccsAnterior(anterior, dto.getDataInicio());
             }
         }
 
@@ -79,6 +92,7 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
 
     @Override
     public Object update(String uuid, PccsRequestDTO dto) {
+        validarDatas(dto);
         var pccs = pccsRepository.findByUuidOrThrow(UUID.fromString(uuid));
         pccs.setDescricao(dto.getDescricao().trim());
         pccs.setDataInicio(dto.getDataInicio());
@@ -98,13 +112,37 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
 
     @Override
     public Object list(Map<String, String> filters) {
-        var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
+        var base = ConfigurationUtils.buildDefaultPageRequest(filters);
+        var pageable = PageRequest.of(base.getPageNumber(), base.getPageSize(),
+            Sort.by(Sort.Direction.DESC, ParamPccsEntity_.DATA_INICIO));
 
-        var data = pccsRepository.findAll(pageable);
+        var termos = PesquisaTexto.termos(filters.get("descricao"));
+        var estado = filters.get(ParamPccsEntity_.ESTADO);
+        // "data": PCCS em vigor nessa data (início <= data e sem fim ou fim >= data).
+        var emVigor = StringUtils.hasText(filters.get("data")) ? LocalDate.parse(filters.get("data")) : null;
+
+        Specification<ParamPccsEntity> spec = (root, _, cb) -> {
+            var predicates = new ArrayList<Predicate>();
+            if (StringUtils.hasText(estado))
+                predicates.add(cb.equal(root.get(ParamPccsEntity_.estado), Estado.valueOf(estado)));
+            if (!termos.isEmpty()) {
+                var descricaoNorm = PesquisaTexto.normalizar(cb, root.get(ParamPccsEntity_.descricao));
+                termos.forEach(t -> predicates.add(cb.like(descricaoNorm, PesquisaTexto.contem(t), PesquisaTexto.ESCAPE)));
+            }
+            if (emVigor != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get(ParamPccsEntity_.dataInicio), emVigor));
+                predicates.add(cb.or(
+                    cb.isNull(root.get(ParamPccsEntity_.dataFim)),
+                    cb.greaterThanOrEqualTo(root.get(ParamPccsEntity_.dataFim), emVigor)));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        var resultado = pccsRepository.findAll(spec, pageable);
 
         var response = new WrapperListDTO();
-        PageMapper.fillPagination(data, response);
-        response.setContent(data.getContent().stream()
+        PageMapper.fillPagination(resultado, response);
+        response.setContent(resultado.getContent().stream()
             .map(this::buildResponse)
             .toList());
         return response;
@@ -133,8 +171,12 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
         }
     }
 
-    private void fecharPccsAnterior(ParamPccsEntity anterior) {
+    private void fecharPccsAnterior(ParamPccsEntity anterior, LocalDate inicioNovo) {
         anterior.setEstado(Estado.I);
+        // Fica em vigor até à véspera do novo (se ainda não tinha fim ou o fim ia além disso).
+        var fim = inicioNovo.minusDays(1);
+        if (anterior.getDataFim() == null || anterior.getDataFim().isAfter(fim))
+            anterior.setDataFim(fim);
         pccsRepository.save(anterior);
 
         var carreiras = carreiraRepository.findAllByPccsId(anterior);
@@ -165,13 +207,15 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
             novaCarreira.setPccsId(novopccs);
             carreiraRepository.save(novaCarreira);
 
-            copiarCategorias(carreiraOrigem, novaCarreira);
+            var categoriasNovas = copiarCategorias(carreiraOrigem, novaCarreira);
             copiarCargos(carreiraOrigem, novaCarreira);
-            copiarEscaloes(carreiraOrigem, novaCarreira);
+            copiarEscaloes(carreiraOrigem, novaCarreira, categoriasNovas);
         }
     }
 
-    private void copiarCategorias(ParamCarreiraEntity origem, ParamCarreiraEntity destino) {
+    /** Copia as categorias ativas e devolve o mapa id da categoria de origem → categoria copiada. */
+    private Map<Long, ParamCategoriaEntity> copiarCategorias(ParamCarreiraEntity origem, ParamCarreiraEntity destino) {
+        var copiadas = new HashMap<Long, ParamCategoriaEntity>();
         var categorias = categoriaRepository.findAllByEstadoAndParamCarrId(Estado.A, origem);
         for (var cat : categorias) {
             var novaCategoria = new ParamCategoriaEntity();
@@ -181,11 +225,13 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
             novaCategoria.setNome(cat.getNome());
             novaCategoria.setCodigo(cat.getCodigo());
             categoriaRepository.save(novaCategoria);
+            copiadas.put(cat.getId(), novaCategoria);
         }
+        return copiadas;
     }
 
     private void copiarCargos(ParamCarreiraEntity origem, ParamCarreiraEntity destino) {
-        var cargos = cargoRepository.findAllByParamCarrId(origem);
+        var cargos = cargoRepository.findAllByEstadoAndParamCarrId_Id(Estado.A, origem.getId());
         for (var cargo : cargos) {
             var novoCargo = new ParamCargoEntity();
             novoCargo.setUuid(UuidCreator.getTimeOrderedEpoch());
@@ -198,21 +244,30 @@ public class PccsService extends ConfigurationProcess<PccsRequestDTO> {
         }
     }
 
-    private void copiarEscaloes(ParamCarreiraEntity origem, ParamCarreiraEntity destino) {
-        var escaloes = escalaoRepository.findAllByParamCarrId(origem);
+    private void copiarEscaloes(ParamCarreiraEntity origem, ParamCarreiraEntity destino,
+        Map<Long, ParamCategoriaEntity> categoriasNovas) {
+        var escaloes = escalaoRepository.findAllByEstadoAndParamCarrId_Id(Estado.A, origem.getId());
         for (var escalao : escaloes) {
             var novoEscalao = new ParamEscalaoEntity();
             novoEscalao.setUuid(UuidCreator.getTimeOrderedEpoch());
             novoEscalao.setEstado(Estado.A);
             novoEscalao.setCodigo(escalao.getCodigo());
             novoEscalao.setParamCarrId(destino);
-            novoEscalao.setParamCategoriaId(escalao.getParamCategoriaId());
+            // Liga à categoria copiada para o novo PCCS (antes ficava na categoria do PCCS anterior).
+            var categoriaOrigem = escalao.getParamCategoriaId();
+            novoEscalao.setParamCategoriaId(categoriaOrigem == null ? null
+                : categoriasNovas.getOrDefault(categoriaOrigem.getId(), categoriaOrigem));
             novoEscalao.setNivelReferencia(escalao.getNivelReferencia());
             novoEscalao.setEscalao(escalao.getEscalao());
             novoEscalao.setValor(escalao.getValor());
             novoEscalao.setDataInicio(escalao.getDataInicio());
             escalaoRepository.save(novoEscalao);
         }
+    }
+
+    private void validarDatas(PccsRequestDTO dto) {
+        if (dto.getDataInicio() != null && dto.getDataFim() != null && dto.getDataFim().isBefore(dto.getDataInicio()))
+            throw IgrpResponseStatusException.badRequest("A data fim não pode ser anterior à data início.");
     }
 
     private Object buildResponse(ParamPccsEntity pccs) {
