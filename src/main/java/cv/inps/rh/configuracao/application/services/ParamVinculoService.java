@@ -16,6 +16,7 @@ import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamSitLaboralEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamVinculoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamVinculoEntity_;
+import cv.inps.rh.shared.infrastructure.persistence.entity.ParamContratoEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.repository.*;
 import cv.inps.rh.shared.util.PageMapper;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -69,6 +70,7 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
     var existingList = situacaoLaboralEntityRepository.findAllByVinculoIdAndEstadoNot(vinculo.getId(), Estado.E.name());
 
     if (items == null) items = List.of();
+    validarSituacoesRepetidas(items);
 
     for (var dto : items) {
       ParamSitLaboralEntity found = null;
@@ -105,6 +107,19 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
         .toList();
   }
 
+  /** A mesma situação laboral não pode ficar associada duas vezes ao vínculo. */
+  private void validarSituacoesRepetidas(List<VinculoSituacaoLaboralRequestDTO> items) {
+    var vistos = new java.util.HashSet<Long>();
+    for (var dto : items) {
+      if (dto.getSituacaoId() == null)
+        throw IgrpResponseStatusException.badRequest("Indique a situação laboral em todas as linhas.");
+      if (!vistos.add(dto.getSituacaoId())) {
+        var nome = paramSituacaoEntityRepository.findById(dto.getSituacaoId()).map(x -> x.getNome()).orElse("indicada");
+        throw IgrpResponseStatusException.conflict("A situação laboral «" + nome + "» está repetida. Cada situação só pode ser associada uma vez.");
+      }
+    }
+  }
+
   private VinculoSituacaoLaboralResponseDTO toSituacaoResponse(ParamSitLaboralEntity entity) {
     var resp = new VinculoSituacaoLaboralResponseDTO();
     resp.setId(entity.getId());
@@ -117,9 +132,10 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
 
   @Override
   public Object create(VinculoLaboralRequestDTO dto) {
+    validarCodigoUnico(dto.getCodigo(), null);
     var e = new ParamVinculoEntity();
     e.setUuid(UuidCreator.getTimeOrderedEpoch());
-    e.setCodigo(dto.getCodigo());
+    e.setCodigo(dto.getCodigo() != null ? dto.getCodigo().trim() : null);
     e.setNome(dto.getDescricao());
     e.setNomeNormalizado(ConfigurationUtils.normalizeAndSetToLowerCaseText(dto.getDescricao()));
     e.setFlgContrato(ConfigurationUtils.parseFlag(dto.getContrato()));
@@ -135,7 +151,8 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
   @Override
   public Object update(String uuid, VinculoLaboralRequestDTO dto) {
     var e = repository.findByUuidOrThrow(UUID.fromString(uuid));
-    e.setCodigo(dto.getCodigo());
+    validarCodigoUnico(dto.getCodigo(), e.getId());
+    e.setCodigo(dto.getCodigo() != null ? dto.getCodigo().trim() : null);
     e.setFlgContrato(ConfigurationUtils.parseFlag(dto.getContrato()));
     e.setNome(dto.getDescricao().trim());
     e.setNomeNormalizado(ConfigurationUtils.normalizeAndSetToLowerCaseText(dto.getDescricao()));
@@ -148,6 +165,23 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
     repository.save(e);
     return "";
   }
+
+  /** O código identifica o vínculo: não pode repetir-se entre os registos não eliminados. */
+  private void validarCodigoUnico(String codigo, Long idAtual) {
+    if (!StringUtils.hasText(codigo)) return;
+    if (repository.existsCodigoDuplicado(ConfigurationUtils.normalizarCodigo(codigo), idAtual, Estado.E))
+      throw IgrpResponseStatusException.conflict("Já existe um tipo de vínculo com o código «" + codigo.trim() + "».");
+  }
+
+  /** Campos da lista que se podem ordenar (nome no DTO → atributo da entidade); o código tem ordem natural própria. */
+  private static final Map<String, String> CAMPOS_ORDENAVEIS = Map.of(
+      "descricao", ParamVinculoEntity_.NOME,
+      "contratoDesc", ParamVinculoEntity_.FLG_CONTRATO,
+      "carreiraDesc", ParamVinculoEntity_.FLG_CARREIRA,
+      "remuneracaoDesc", ParamVinculoEntity_.FLG_SALARIO,
+      "tempoServicoDesc", ParamVinculoEntity_.FLG_TEMPO_SERVICO,
+      "paramContratoDesc", ParamVinculoEntity_.PARAM_CONTRATO_ID + "." + ParamContratoEntity_.NOME,
+      "estado", ParamVinculoEntity_.ESTADO);
 
   @Override
   public Object read(String uuid) {
@@ -204,7 +238,9 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
   @Override
   public Object list(Map<String, String> filters) {
 
-    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
+    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters, CAMPOS_ORDENAVEIS);
+    var sortParam = filters.get("sort");
+    var codigoDesc = sortParam != null && sortParam.trim().toLowerCase().startsWith("codigo,desc");
 
     var nome = filters.getOrDefault("descricao", null);
     var status = filters.containsKey(ParamVinculoEntity_.ESTADO)
@@ -215,13 +251,19 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
       var predicates = new ArrayList<Predicate>();
       predicates.add(cb.equal(root.get(ParamVinculoEntity_.estado), status));
       if (StringUtils.hasText(nome)) {
+        // Pesquisa no nome (sem maiúsculas) e no nome normalizado (sem acentos): o normalizado pode estar
+        // desatualizado/nulo em registos antigos, e só por ele o "Contratado" não aparecia.
         var normalizedVal = "%" + ConfigurationUtils.normalizeAndSetToLowerCaseText(nome) + "%";
-        predicates.add(cb.like(root.get(ParamVinculoEntity_.nomeNormalizado), normalizedVal));
+        var lowerVal = "%" + nome.trim().toLowerCase() + "%";
+        predicates.add(cb.or(
+            cb.like(cb.lower(root.get(ParamVinculoEntity_.nome)), lowerVal),
+            cb.like(root.get(ParamVinculoEntity_.nomeNormalizado), normalizedVal)));
       }
-      // Ordena pelo código em ordem natural (1.1, 2.1, 5.1, 6.1, 6.1.1, 6.1.2, 44.1, ...);
-      // não se aplica à query de contagem da paginação.
+      // Ordena pelo código em ordem natural (1.1, 2.1, 5.1, 6.1, 6.1.1, 6.1.2, 44.1, ...), por defeito
+      // ou quando se ordena pela coluna Código; não se aplica à query de contagem da paginação.
+      // Ordenação por outra coluna vem no pageable (o Spring substitui este orderBy).
       if (query != null && !Long.class.equals(query.getResultType())) {
-        query.orderBy(ordemNaturalCodigo(root.get(ParamVinculoEntity_.codigo), cb));
+        query.orderBy(ordemNaturalCodigo(root.get(ParamVinculoEntity_.codigo), cb, codigoDesc));
       }
       return cb.and(predicates.toArray(new Predicate[0]));
     };
@@ -243,16 +285,17 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
    * (LPAD com zeros), para que 5.1 venha antes de 44.1 e 6.1 antes de 6.1.1.
    * Códigos sem parte numérica (ex.: "REQ") ficam no fim, ordenados alfabeticamente.
    */
-  private static List<Order> ordemNaturalCodigo(Expression<String> codigo, CriteriaBuilder cb) {
+  private static List<Order> ordemNaturalCodigo(Expression<String> codigo, CriteriaBuilder cb, boolean desc) {
     var orders = new ArrayList<Order>();
     for (int n = 1; n <= 3; n++) {
       var segmento = cb.function("REGEXP_SUBSTR", String.class, codigo,
           cb.literal("[0-9]+"), cb.literal(1), cb.literal(n));
       var segmentoPad = cb.function("LPAD", String.class, segmento, cb.literal(6), cb.literal("0"));
       // 1.º segmento em falta (código não numérico) -> fim; restantes em falta -> antes dos filhos
-      orders.add(cb.asc(cb.coalesce(segmentoPad, cb.literal(n == 1 ? "999999" : "000000"))));
+      var expr = cb.coalesce(segmentoPad, cb.literal(n == 1 ? "999999" : "000000"));
+      orders.add(desc ? cb.desc(expr) : cb.asc(expr));
     }
-    orders.add(cb.asc(codigo));
+    orders.add(desc ? cb.desc(codigo) : cb.asc(codigo));
     return orders;
   }
 
@@ -262,7 +305,8 @@ public class ParamVinculoService extends ConfigurationProcess<VinculoLaboralRequ
     var e = repository.findByUuidOrThrow(UUID.fromString(uuid));
 
     if (tiposRelacionamentoEntityRepository.existsByContrVinculoId_VinculoId(e))
-      throw IgrpResponseStatusException.conflictByAnotherTableDependency();
+      throw IgrpResponseStatusException.conflictByAnotherTableDependency(
+          "Não é possível eliminar este tipo de vínculo porque já se encontra associado a uma ou mais relações laborais.");
 
     e.setEstado(Estado.E);
     repository.save(e);

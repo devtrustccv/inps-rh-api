@@ -82,6 +82,18 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  void mensagensGeradasEmInglesPassamAPortugues() {
+    assertThat(GlobalExceptionHandler.mensagemCampo("responsaveis", "The field <responsaveis> must not be empty"))
+        .isEqualTo("O campo «responsaveis» não pode estar vazio.");
+    assertThat(GlobalExceptionHandler.mensagemCampo("lista", "The field <lista> can not be empty"))
+        .isEqualTo("O campo «lista» não pode estar vazio.");
+    assertThat(GlobalExceptionHandler.mensagemCampo("nome", "The field <nome> must have at most 200 characters"))
+        .isEqualTo("O campo «nome» não pode ter mais de 200 caracteres.");
+    assertThat(GlobalExceptionHandler.mensagemCampo("email", "The field <email> must be a valid email address"))
+        .isEqualTo("O campo «email» tem de ser um email válido.");
+  }
+
+  @Test
   void naoEncontradoSemNomesDeClasses() {
     assertThat(GlobalExceptionHandler.mensagemNaoEncontrado("AvaliacaoEntity not found for id: abc-1"))
         .isEqualTo("A avaliação indicada não existe (id abc-1).");

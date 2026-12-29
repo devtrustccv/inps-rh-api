@@ -78,6 +78,11 @@ public class IgrpResponseStatusException extends ErrorResponseException {
   }
 
   public static IgrpResponseStatusException conflictByAnotherTableDependency() {
-    return conflict("Delete is only allowed if there are no related records in other tables!");
+    return conflict("Não é possível eliminar este registo porque já se encontra associado a outros dados.");
+  }
+
+  /** Conflito de eliminação com mensagem própria (ex.: "Não é possível eliminar este tipo de contrato…"). */
+  public static IgrpResponseStatusException conflictByAnotherTableDependency(String mensagem) {
+    return conflict(mensagem);
   }
 }

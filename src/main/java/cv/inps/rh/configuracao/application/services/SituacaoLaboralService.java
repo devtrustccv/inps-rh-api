@@ -11,6 +11,7 @@ import cv.inps.rh.configuracao.application.services.model.WrapperListDTO;
 import cv.inps.rh.configuracao.application.utils.ConfigurationUtils;
 import cv.inps.rh.shared.application.constants.Domains;
 import cv.inps.rh.shared.application.constants.Estado;
+import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamSituacaoDetalheEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamSituacaoEntity;
 import cv.inps.rh.shared.infrastructure.persistence.entity.ParamSituacaoEntity_;
@@ -58,6 +59,7 @@ public class SituacaoLaboralService extends ConfigurationProcess<SituacaoLaboral
   @Override
   public Object create(SituacaoLaboralRequestDTO dto) {
 
+    validarDescricaoAreaUnica(dto, Estado.A, null);
     var e = new ParamSituacaoEntity();
     e.setUuid(UuidCreator.getTimeOrderedEpoch());
     populateObject(e, dto);
@@ -73,6 +75,8 @@ public class SituacaoLaboralService extends ConfigurationProcess<SituacaoLaboral
   public Object update(String uuid, SituacaoLaboralRequestDTO dto) {
 
     var e = repository.findByUuidOrThrow(UUID.fromString(uuid));
+    validarDescricaoAreaUnica(dto,
+        StringUtils.hasText(dto.getEstado()) ? Estado.valueOf(dto.getEstado()) : e.getEstado(), e.getId());
     populateObject(e, dto);
     if (StringUtils.hasText(dto.getEstado()))
       e.setEstado(Estado.valueOf(dto.getEstado()));
@@ -83,6 +87,24 @@ public class SituacaoLaboralService extends ConfigurationProcess<SituacaoLaboral
 
     return "";
   }
+
+  /** Descrição + Classificação/Área não se podem repetir entre situações com o mesmo estado. */
+  private void validarDescricaoAreaUnica(SituacaoLaboralRequestDTO dto, Estado estado, Long idAtual) {
+    if (!StringUtils.hasText(dto.getNome())) return;
+    var area = StringUtils.hasText(dto.getAreaClassificacao()) ? dto.getAreaClassificacao() : null;
+    if (repository.existsDescricaoAreaDuplicada(dto.getNome().trim().toLowerCase(), area, estado, idAtual))
+      throw IgrpResponseStatusException.conflict("Já existe uma situação «" + dto.getNome().trim()
+          + "» com a mesma classificação/área e o mesmo estado.");
+  }
+
+  /** Campos da lista que se podem ordenar (nome no DTO → atributo da entidade). */
+  private static final Map<String, String> CAMPOS_ORDENAVEIS = Map.of(
+      "nome", ParamSituacaoEntity_.NOME,
+      "areaClassificacaoDesc", ParamSituacaoEntity_.CLASSIFICACAO_AREA,
+      "afetaSituacaoLaboral", ParamSituacaoEntity_.FLG_SITUACAO_LABORAL,
+      "abonoBeneficio", ParamSituacaoEntity_.FLG_ABONO_BENEFICIO,
+      "ausenciaLocalTrabalho", ParamSituacaoEntity_.FLG_AUSENCIA,
+      "estado", ParamSituacaoEntity_.ESTADO);
 
   private void populateObject(ParamSituacaoEntity e, SituacaoLaboralRequestDTO dto) {
     e.setCodigo(dto.getCodigo());
@@ -213,18 +235,19 @@ public class SituacaoLaboralService extends ConfigurationProcess<SituacaoLaboral
       predicates.add(cb.equal(root.get(SecaoEntity_.ESTADO), estado));
 
       if (StringUtils.hasText(classificacaoArea))
-        predicates.add(cb.equal(root.get(ParamSituacaoEntity_.classificacaoArea), Integer.valueOf(classificacaoArea)));
+        // classificacaoArea é texto na BD/entidade: compará-lo com Integer fazia o filtro falhar.
+        predicates.add(cb.equal(root.get(ParamSituacaoEntity_.classificacaoArea), classificacaoArea.trim()));
       if (StringUtils.hasText(afetaSituacaoLaboral))
         predicates.add(cb.equal(root.get(ParamSituacaoEntity_.flgSituacaoLaboral), Integer.valueOf(afetaSituacaoLaboral)));
       if (StringUtils.hasText(abonoBeneficio))
         predicates.add(cb.equal(root.get(ParamSituacaoEntity_.flgAbonoBeneficio), Integer.valueOf(abonoBeneficio)));
       if (StringUtils.hasText(ausenciaLocalTrabalho))
-        predicates.add(cb.equal(root.get(ParamSituacaoEntity_.flgAusencia), ausenciaLocalTrabalho));
+        predicates.add(cb.equal(root.get(ParamSituacaoEntity_.flgAusencia), Integer.valueOf(ausenciaLocalTrabalho)));
 
       return cb.and(predicates.toArray(new Predicate[0]));
     };
 
-    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
+    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters, CAMPOS_ORDENAVEIS);
     var data = repository.findAll(spec, pageable);
     var domain = domainEntityRepository.getActiveDomainByCode(Domains.SIM_NAO_NUMBER.name());
     var type = domainEntityRepository.getActiveDomainByCode(Domains.SITUACAO_LABORAL.name());

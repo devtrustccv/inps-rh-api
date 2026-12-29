@@ -54,10 +54,11 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
   @Override
   public Object create(TipoContratoLaboralRequestDTO dto) {
 
+    validarCodigoUnico(dto.getCodigo(), null);
     var e = new ParamContratoEntity();
     e.setUuid(UuidCreator.getTimeOrderedEpoch());
     e.setEstado(Estado.A);
-    e.setCodigo(dto.getCodigo());
+    e.setCodigo(dto.getCodigo() != null ? dto.getCodigo().trim() : null);
     e.setNome(dto.getDescricao());
     e.setNatureza(dto.getNatureza());
     e.setFlgRenovavel(ConfigurationUtils.parseFlag(dto.getRenovavel()));
@@ -74,7 +75,8 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
   public Object update(String uuid, TipoContratoLaboralRequestDTO dto) {
 
     var e = repository.findByUuidOrThrow(UUID.fromString(uuid));
-    e.setCodigo(dto.getCodigo());
+    validarCodigoUnico(dto.getCodigo(), e.getId());
+    e.setCodigo(dto.getCodigo() != null ? dto.getCodigo().trim() : null);
     e.setNome(dto.getDescricao());
     e.setNatureza(dto.getNatureza());
     e.setMaxRenovacao(dto.getMaxNumeroRenovacao());
@@ -87,6 +89,21 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
     repository.save(e);
     return "";
   }
+
+  /** O código identifica o tipo de contrato: não pode repetir-se entre os registos não eliminados. */
+  private void validarCodigoUnico(String codigo, Long idAtual) {
+    if (!StringUtils.hasText(codigo)) return;
+    if (repository.existsCodigoDuplicado(ConfigurationUtils.normalizarCodigo(codigo), idAtual, Estado.E))
+      throw IgrpResponseStatusException.conflict("Já existe um tipo de contrato com o código «" + codigo.trim() + "».");
+  }
+
+  /** Campos da lista que se podem ordenar (nome no DTO → atributo da entidade). */
+  private static final Map<String, String> CAMPOS_ORDENAVEIS = Map.of(
+      "codigo", ParamContratoEntity_.CODIGO,
+      "descricao", ParamContratoEntity_.NOME,
+      "natureza", ParamContratoEntity_.NATUREZA,
+      "renovavel", ParamContratoEntity_.FLG_RENOVAVEL,
+      "estado", ParamContratoEntity_.ESTADO);
 
   @Override
   public Object read(String uuid) {
@@ -132,10 +149,21 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
   public Object list(Map<String, String> filters) {
 
     var search = filters.get("search");
+    var estado = filters.get("estado");
+    var renovavel = filters.get("renovavel");
 
     Specification<ParamContratoEntity> spec = (root, _, cb) -> {
 
       var predicates = new ArrayList<Predicate>();
+
+      // Os eliminados (E) nunca aparecem; sem filtro de estado mostram-se ativos e inativos.
+      if (StringUtils.hasText(estado))
+        predicates.add(cb.equal(root.get(ParamContratoEntity_.estado), Estado.valueOf(estado)));
+      else
+        predicates.add(cb.notEqual(root.get(ParamContratoEntity_.estado), Estado.E));
+
+      if (StringUtils.hasText(renovavel))
+        predicates.add(cb.equal(root.get(ParamContratoEntity_.flgRenovavel), Integer.valueOf(renovavel)));
 
       if (StringUtils.hasText(search))
         predicates.add(cb.like(cb.lower(root.get(ParamContratoEntity_.NOME)), "%" +search.toLowerCase() + "%"));
@@ -143,7 +171,7 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
       return cb.and(predicates.toArray(new Predicate[0]));
     };
 
-    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
+    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters, CAMPOS_ORDENAVEIS);
 
     var data = repository.findAll(spec, pageable);
     var nature = domainEntityRepository.getActiveDomainByCode(Domains.NATUREZA_VINCULO.name());
@@ -163,7 +191,8 @@ public class TipoContratoLaboralService extends ConfigurationProcess<TipoContrat
     var e = repository.findByUuidOrThrow(UUID.fromString(uuid));
 
     if (contratoEntityRepository.existsByTpContratoId(e))
-      throw IgrpResponseStatusException.conflictByAnotherTableDependency();
+      throw IgrpResponseStatusException.conflictByAnotherTableDependency(
+          "Não é possível eliminar este tipo de contrato porque já se encontra associado a um ou mais contratos.");
 
     e.setEstado(Estado.E);
     repository.save(e);
