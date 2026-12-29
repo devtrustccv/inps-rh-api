@@ -1,6 +1,7 @@
 package cv.inps.rh.configuracao.application.services.engine;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import cv.inps.rh.shared.domain.exceptions.GlobalExceptionHandler;
 import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import jakarta.validation.Validator;
 
@@ -44,11 +45,16 @@ public abstract class ConfigurationProcess<T> {
 
     var errors = validator.validate(payload)
         .stream()
-        .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+        .map(v -> GlobalExceptionHandler.mensagemCampo(String.valueOf(v.getPropertyPath()), v.getMessage()))
+        .distinct()
         .toList();
 
-    if (!errors.isEmpty())
-      throw IgrpResponseStatusException.badRequest("Validation errors", errors);
+    // Mensagens em português (ex.: "O campo «motivo» é obrigatório."), juntas no detail para o front as mostrar.
+    if (!errors.isEmpty()) {
+      var ex = IgrpResponseStatusException.badRequest("Erro de validação nos campos enviados", errors);
+      ex.getBody().setDetail(String.join(" ", errors));
+      throw ex;
+    }
   }
 
 }

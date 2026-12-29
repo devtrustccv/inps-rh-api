@@ -108,11 +108,11 @@ public class GlobalExceptionHandler {
   public ProblemDetail handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
     // Mensagens para o utilizador (o caminho técnico do campo, ex. documentos[0].url, fica no log).
     LOGGER.warn("Validação falhou: {}", ex.getBindingResult().getFieldErrors().stream()
-        .map(fe -> fe.getField() + ": " + fe.getDefaultMessage()).collect(Collectors.joining("; ")));
+        .map(fe -> fe.getField() + ": " + fe.getDefaultMessage()).collect(Collectors.joining(" ")));
     var allErrors = ex.getBindingResult().getFieldErrors().stream()
         .map(fe -> mensagemCampo(fe.getField(), fe.getDefaultMessage()))
         .distinct()
-        .collect(Collectors.joining("; "));
+        .collect(Collectors.joining(" "));
 
     var problemDetail = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problemDetail.setTitle("Erro de validação nos campos enviados");
@@ -124,6 +124,12 @@ public class GlobalExceptionHandler {
 
   private static final java.util.regex.Pattern CAMPO_OBRIGATORIO =
       java.util.regex.Pattern.compile("The field <(.+)> is required");
+  private static final java.util.regex.Pattern CAMPO_VAZIO =
+      java.util.regex.Pattern.compile("The field <(.+)> (?:must not|can not|cannot) be empty");
+  private static final java.util.regex.Pattern CAMPO_MAX_CARACTERES =
+      java.util.regex.Pattern.compile("The field <(.+)> must have at most (\\d+) characters");
+  private static final java.util.regex.Pattern CAMPO_EMAIL =
+      java.util.regex.Pattern.compile("The field <(.+)> must be a valid email address");
 
   /** Mensagens por defeito do Bean Validation que não dizem o campo (o utilizador via só "não deve ser nulo"). */
   private static final java.util.Set<String> OBRIGATORIO_SEM_CAMPO = java.util.Set.of(
@@ -135,16 +141,48 @@ public class GlobalExceptionHandler {
    * "O campo «x» é obrigatório."; outra mensagem por defeito (começa por minúscula, ex.: "deve ser maior que 0")
    * leva o nome do campo à frente. Mensagens próprias (frases completas) ficam como estão.
    */
-  static String mensagemCampo(String campo, String mensagem) {
+  public static String mensagemCampo(String campo, String mensagem) {
     var nome = campo.substring(campo.lastIndexOf('.') + 1);
     if (mensagem == null || mensagem.isBlank())
       return "O campo «" + nome + "» é inválido.";
     var m = CAMPO_OBRIGATORIO.matcher(mensagem);
     if (m.matches())
       return "O campo «" + m.group(1) + "» é obrigatório.";
+    m = CAMPO_VAZIO.matcher(mensagem);
+    if (m.matches())
+      return "O campo «" + m.group(1) + "» não pode estar vazio.";
+    m = CAMPO_MAX_CARACTERES.matcher(mensagem);
+    if (m.matches())
+      return "O campo «" + m.group(1) + "» não pode ter mais de " + m.group(2) + " caracteres.";
+    m = CAMPO_EMAIL.matcher(mensagem);
+    if (m.matches())
+      return "O campo «" + m.group(1) + "» tem de ser um email válido.";
     if (OBRIGATORIO_SEM_CAMPO.contains(mensagem.trim()))
       return "O campo «" + nome + "» é obrigatório.";
     return Character.isLowerCase(mensagem.charAt(0)) ? "O campo «" + nome + "» " + mensagem + "." : mensagem;
+  }
+
+  /**
+   * Validação de parâmetros do método (ex. {@code @Valid @RequestBody List<Dto>}): sem este handler o
+   * Spring devolvia um 400 sem título e o utilizador via só "Unknown Error 400".
+   */
+  @ExceptionHandler(org.springframework.web.method.annotation.HandlerMethodValidationException.class)
+  public ProblemDetail handleHandlerMethodValidation(
+      org.springframework.web.method.annotation.HandlerMethodValidationException ex) {
+    var allErrors = ex.getAllErrors().stream()
+        .map(err -> {
+          var campo = err instanceof org.springframework.validation.FieldError fe ? fe.getField()
+              : err.getCodes() != null && err.getCodes().length > 0 ? err.getCodes()[0] : "";
+          return mensagemCampo(campo, err.getDefaultMessage());
+        })
+        .distinct()
+        .collect(Collectors.joining(" "));
+    LOGGER.warn("Validação falhou: {}", allErrors);
+
+    var problemDetail = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problemDetail.setTitle("Erro de validação nos campos enviados");
+    problemDetail.setDetail(allErrors);
+    return problemDetail;
   }
 
   @ExceptionHandler(ConstraintViolationException.class)
@@ -153,7 +191,7 @@ public class GlobalExceptionHandler {
     var allErrors = ex.getConstraintViolations().stream()
         .map(v -> mensagemCampo(String.valueOf(v.getPropertyPath()), v.getMessage()))
         .distinct()
-        .collect(Collectors.joining("; "));
+        .collect(Collectors.joining(" "));
 
     var problemDetail = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problemDetail.setTitle("Violação de restrição nos dados");
@@ -428,7 +466,7 @@ public class GlobalExceptionHandler {
   public ProblemDetail handleJpaObjectRetrievalFailure(JpaObjectRetrievalFailureException ex) {
     LOGGER.error(ex.getMessage(), ex);
     var problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-    problem.setTitle("Entity not found");
+    problem.setTitle("O registo indicado não foi encontrado.");
     ex.getMostSpecificCause();
     var detail = ex.getMostSpecificCause().getMessage();
     problem.setDetail(detail);
@@ -439,7 +477,7 @@ public class GlobalExceptionHandler {
   public ProblemDetail handleEntityNotFound(EntityNotFoundException ex) {
     LOGGER.error(ex.getMessage(), ex);
     var problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-    problem.setTitle("Entity not found");
+    problem.setTitle("O registo indicado não foi encontrado.");
     problem.setDetail(ex.getMessage());
     return problem;
   }
