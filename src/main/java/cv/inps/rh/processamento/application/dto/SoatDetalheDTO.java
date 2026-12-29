@@ -28,5 +28,9 @@ public class SoatDetalheDTO {
   private BigDecimal valorRemunManual;
   private String obs;
   private String estado;
+  private String nome;
+  private String tipoDocumento;
+  private String numeroDocumento;
+  private String direcao;
 
 }

@@ -5,6 +5,8 @@ import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.shared.infrastructure.persistence.entity.TipoDocumentoEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
 
@@ -35,4 +37,11 @@ public interface TipoDocumentoEntityRepository extends
   }
 
 
+
+  /** Há outro tipo de documento não eliminado com o mesmo código (sem distinguir maiúsculas/espaços). */
+  @Query("""
+      select count(e) > 0 from TipoDocumentoEntity e
+      where upper(trim(e.codigo)) = :codigo and e.estado <> :eliminado""")
+  boolean existsCodigoDuplicado(@Param("codigo") String codigo,
+      @Param("eliminado") Estado eliminado);
 }

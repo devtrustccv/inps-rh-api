@@ -20,6 +20,7 @@ import cv.inps.rh.shared.infrastructure.persistence.repository.ParamCategoriaEnt
 import cv.inps.rh.shared.infrastructure.persistence.repository.ParamPccsEntityRepository;
 import cv.inps.rh.shared.infrastructure.persistence.repository.TiposRelacionamentoEntityRepository;
 import cv.inps.rh.shared.util.PageMapper;
+import cv.inps.rh.shared.util.PesquisaTexto;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Validator;
 import org.springframework.data.jpa.domain.Specification;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -172,9 +174,21 @@ public class CarreiraService extends ConfigurationProcess<CarreiraRequestDTO> {
 
     var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
     var pccsIdFilter = filters.get(ParamCarreiraEntity_.PCCS_ID);
+    // Pesquisa pela descrição (cada palavra, sem distinguir maiúsculas nem acentos) e pelo estado.
+    var termos = PesquisaTexto.termos(filters.get("search"));
+    // Só códigos válidos (A/I/...): um valor desconhecido (ex.: "ATIVO") é ignorado em vez de dar 500.
+    var estado = Arrays.stream(Estado.values())
+        .filter(e -> e.name().equals(filters.get(ParamCarreiraEntity_.ESTADO)))
+        .findFirst().orElse(null);
 
     Specification<ParamCarreiraEntity> spec = (root, _, cb) -> {
       var predicates = new ArrayList<Predicate>();
+      if (estado != null)
+        predicates.add(cb.equal(root.get(ParamCarreiraEntity_.estado), estado));
+      if (!termos.isEmpty()) {
+        var nomeNorm = PesquisaTexto.normalizar(cb, root.get(ParamCarreiraEntity_.nome));
+        termos.forEach(t -> predicates.add(cb.like(nomeNorm, PesquisaTexto.contem(t), PesquisaTexto.ESCAPE)));
+      }
       if (StringUtils.hasText(pccsIdFilter))
         predicates.add(cb.equal(
             root.get(ParamCarreiraEntity_.pccsId).get(ParamPccsEntity_.uuid),

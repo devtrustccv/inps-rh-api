@@ -8,6 +8,7 @@ import cv.inps.rh.configuracao.application.services.engine.ConfigurationProcess;
 import cv.inps.rh.configuracao.application.utils.ConfigurationUtils;
 import cv.inps.rh.shared.application.constants.Estado;
 import cv.inps.rh.shared.infrastructure.persistence.entity.DomainEntity;
+import cv.inps.rh.shared.infrastructure.persistence.entity.DomainEntity_;
 import cv.inps.rh.shared.infrastructure.persistence.repository.DomainEntityRepository;
 import cv.inps.rh.shared.util.PageMapper;
 import cv.inps.rh.shared.util.PesquisaTexto;
@@ -69,10 +70,18 @@ public class DomainService extends ConfigurationProcess<DomainConfigDTO> {
     return dto;
   }
 
+  /** Colunas da lista que o cliente pode ordenar (sort=campo,asc|desc). */
+  private static final Map<String, String> CAMPOS_ORDENAVEIS = Map.of(
+      "dominio", DomainEntity_.DOMINIO,
+      "valor", DomainEntity_.VALOR,
+      "descricao", DomainEntity_.DESCRICAO,
+      "referencia", DomainEntity_.REFERENCIA,
+      "estado", DomainEntity_.ESTADO);
+
   @Override
   public Object list(Map<String, String> filters) {
 
-    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
+    var pageable = ConfigurationUtils.buildDefaultPageRequest(filters, CAMPOS_ORDENAVEIS);
 
     var dominio = filters.getOrDefault("dominio", null);
     var valor = filters.getOrDefault("valor", null);

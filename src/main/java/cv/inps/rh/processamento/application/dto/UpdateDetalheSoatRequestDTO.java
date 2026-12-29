@@ -6,6 +6,7 @@ package cv.inps.rh.processamento.application.dto;
 import cv.igrp.framework.stereotype.IgrpDTO;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -30,6 +31,7 @@ public class UpdateDetalheSoatRequestDTO {
 
   private BigDecimal remuneracao;
 
+  @Size(max = 500, message = "A observação não pode ter mais de 500 caracteres")
   private String obj;
 
 }

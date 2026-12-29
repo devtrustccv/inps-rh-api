@@ -43,16 +43,14 @@ public class SoatDetalheEntity extends AuditEntity {
   @Column(name = "NU_TRAB_AUTO", nullable = false)
   private Long nuTrabAuto;
 
-  @NotNull
-  @Column(name = "NU_TRAB_MAN", nullable = false)
+  @Column(name = "NU_TRAB_MAN")
   private Long nuTrabMan;
 
   @NotNull
   @Column(name = "VL_REMUN_AUTO", nullable = false, precision = 18, scale = 2)
   private BigDecimal vlRemunAuto;
 
-  @NotNull
-  @Column(name = "VL_REMUN_MAN", nullable = false, precision = 18, scale = 2)
+  @Column(name = "VL_REMUN_MAN", precision = 18, scale = 2)
   private BigDecimal vlRemunMan;
 
   @Size(max = 1)
@@ -69,9 +67,8 @@ public class SoatDetalheEntity extends AuditEntity {
   @Column(name = "OBS", length = 500)
   private String obs;
 
-  @NotNull
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @ManyToOne(fetch = FetchType.LAZY)
   @OnDelete(action = OnDeleteAction.RESTRICT)
-  @JoinColumn(name = "PR_REM_ID", nullable = false)
+  @JoinColumn(name = "PR_REM_ID")
   private RhTRemuneracoe prRem;
 }

@@ -70,10 +70,13 @@ public class DocumentoOutputController {
    public ResponseEntity<WrapperDocOutputListDTO> getOutputDocuments(
     @RequestParam(value = "tipoDocumento", required = false) String tipoDocumento,
     @RequestParam(value = "pageNumber", required = false, defaultValue = "0") String pageNumber,
-    @RequestParam(value = "pageSize", required = false, defaultValue = "20") String pageSize)
+    @RequestParam(value = "pageSize", required = false, defaultValue = "20") String pageSize,
+    @RequestParam(value = "titulo", required = false) String titulo,
+    @RequestParam(value = "assinadoPor", required = false) String assinadoPor,
+    @RequestParam(value = "estado", required = false) String estado)
   {
 
-      final var query = new GetOutputDocumentsQuery(tipoDocumento, pageNumber, pageSize);
+      final var query = new GetOutputDocumentsQuery(tipoDocumento, pageNumber, pageSize, titulo, assinadoPor, estado);
 
       return queryBus.handle(query);
 

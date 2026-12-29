@@ -61,6 +61,7 @@ public class SeccaoService extends ConfigurationProcess<SeccaoRequestDTO> {
 
     var section = secaoRepository.findByUuidOrThrow(UUID.fromString(uuid));
     section.setNome(dto.getDescricao());
+    section.setNomeNormalizado(ConfigurationUtils.normalizeAndSetToLowerCaseText(dto.getDescricao()));
     section.setInstId(instituicaoRepository.findByIdOrThrow(Long.valueOf(dto.getDirecaoId())));
     if (StringUtils.hasText(dto.getEstado()))
       section.setEstado(Estado.valueOf(dto.getEstado()));
@@ -78,10 +79,14 @@ public class SeccaoService extends ConfigurationProcess<SeccaoRequestDTO> {
   @Override
   public Object list(Map<String, String> filters) {
 
-    Long direcaoId = filters.get("direcaoId") != null ? Long.valueOf(filters.get("direcaoId")) : null;
+    Long direcaoId = StringUtils.hasText(filters.get("direcaoId")) ? Long.valueOf(filters.get("direcaoId")) : null;
+    // Pesquisa pelo nome da unidade (sem maiúsculas nem acentos); as direções sem unidades encontradas saem da árvore.
+    var search = ConfigurationUtils.normalizeAndSetToLowerCaseText(filters.get("search"));
 
     var rows = secaoRepository.getAllData(direcaoId)
         .stream()
+        .filter(sd -> !StringUtils.hasText(search) || (sd.seccaoNome() != null
+            && ConfigurationUtils.normalizeAndSetToLowerCaseText(sd.seccaoNome()).contains(search)))
         .collect(Collectors.groupingBy(
             SectionData::direcaoId,
             LinkedHashMap::new,
@@ -126,7 +131,8 @@ public class SeccaoService extends ConfigurationProcess<SeccaoRequestDTO> {
     var section = secaoRepository.findByUuidOrThrow(UUID.fromString(uuid));
 
     if (tiposRelacionamentoEntityRepository.existsByMobId_SecaoId(section))
-      throw IgrpResponseStatusException.conflictByAnotherTableDependency();
+      throw IgrpResponseStatusException.conflictByAnotherTableDependency(
+          "Não é possível eliminar esta unidade orgânica porque já se encontra associada a um ou mais colaboradores.");
 
     section.setEstado(Estado.E);
     secaoRepository.save(section);

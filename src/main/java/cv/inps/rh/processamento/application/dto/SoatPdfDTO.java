@@ -1,5 +1,6 @@
 package cv.inps.rh.processamento.application.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 public record SoatPdfDTO(
@@ -20,7 +21,7 @@ public record SoatPdfDTO(
     String morada,
     String concelho,
     int totalPessoas,
-    long massaSalarialAnual,
+    BigDecimal massaSalarialAnual,
     List<SoatPdfRowDTO> pessoas
 ) {
 }
