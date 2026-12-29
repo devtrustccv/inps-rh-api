@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +25,15 @@ public interface ParamSituacaoEntityRepository extends JpaRepository<ParamSituac
   }
 
   List<ParamSituacaoEntity> findAllByEstado(Estado estado);
+
+  /** Há outra situação com a mesma descrição e classificação/área, no mesmo estado? */
+  @Query("""
+      select count(e) > 0 from ParamSituacaoEntity e
+      where lower(trim(e.nome)) = :nome
+        and ((:area is null and e.classificacaoArea is null) or e.classificacaoArea = :area)
+        and e.estado = :estado and (:id is null or e.id <> :id)""")
+  boolean existsDescricaoAreaDuplicada(@Param("nome") String nome, @Param("area") String area,
+                                       @Param("estado") Estado estado, @Param("id") Long id);
 
   Optional<ParamSituacaoEntity> findByUuid(UUID uuid);
 
