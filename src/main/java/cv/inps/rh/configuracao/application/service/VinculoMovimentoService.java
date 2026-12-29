@@ -1,5 +1,6 @@
 package cv.inps.rh.configuracao.application.service;
 
+import cv.inps.rh.shared.domain.exceptions.IgrpResponseStatusException;
 import cv.inps.rh.configuracao.application.dto.VinculoMovimentoRequestDTO;
 import cv.inps.rh.configuracao.application.dto.VinculoMovimentoResponseDTO;
 import cv.inps.rh.shared.application.constants.Estado;
@@ -39,6 +40,7 @@ public class VinculoMovimentoService {
     var existingList = repository.findByVinculoId_IdAndEstadoNot(vinculo.getId(), Estado.E);
 
     if (items == null) items = List.of();
+    validarMovimentos(items);
 
     for (var dto : items) {
       ParamVinculoMovimentoEntity found = null;
@@ -81,6 +83,24 @@ public class VinculoMovimentoService {
     return repository.findByVinculoId_IdAndEstadoNot(vinculo.getId(), Estado.E).stream()
         .map(this::toResponse)
         .toList();
+  }
+
+  /**
+   * Cada linha precisa de Tipo Movimento e Tipo; o par (Tipo Movimento + Tipo) não se pode repetir
+   * (o mesmo Tipo Movimento com Tipos diferentes é permitido).
+   */
+  private void validarMovimentos(List<VinculoMovimentoRequestDTO> items) {
+    var vistos = new java.util.HashSet<String>();
+    for (int i = 0; i < items.size(); i++) {
+      var dto = items.get(i);
+      var linha = "Linha " + (i + 1) + ": ";
+      if (dto.getTipoMovimentoId() == null)
+        throw IgrpResponseStatusException.badRequest(linha + "indique o Tipo Movimento.");
+      if (dto.getTipo() == null || dto.getTipo().isBlank())
+        throw IgrpResponseStatusException.badRequest(linha + "indique o Tipo.");
+      if (!vistos.add(dto.getTipoMovimentoId() + "|" + dto.getTipo().trim().toUpperCase()))
+        throw IgrpResponseStatusException.conflict(linha + "esta combinação de Tipo Movimento e Tipo já está associada ao vínculo.");
+    }
   }
 
   private VinculoMovimentoResponseDTO toResponse(ParamVinculoMovimentoEntity entity) {
