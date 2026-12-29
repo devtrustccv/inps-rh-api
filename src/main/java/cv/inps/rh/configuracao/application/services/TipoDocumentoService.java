@@ -50,11 +50,15 @@ public class TipoDocumentoService extends ConfigurationProcess<TipoDocumentoRequ
   @Override
   public Object create(TipoDocumentoRequestDTO dto) {
 
+    var codigo = dto.getCodigo() == null ? null : dto.getCodigo().trim();
+    if (StringUtils.hasText(codigo) && tipoDocumentoRepository.existsCodigoDuplicado(codigo.toUpperCase(), Estado.E))
+      throw IgrpResponseStatusException.conflict("Já existe um tipo de documento com o código «" + codigo + "».");
+
     var entity = new TipoDocumentoEntity();
     entity.setUuid(UuidCreator.getTimeOrderedEpoch());
     entity.setEstado(Estado.A);
     entity.setReferencia(dto.getReferencia());
-    entity.setCodigo(dto.getCodigo());
+    entity.setCodigo(codigo);
     entity.setNome(dto.getDescricao());
     tipoDocumentoRepository.save(entity);
 
@@ -89,6 +93,7 @@ public class TipoDocumentoService extends ConfigurationProcess<TipoDocumentoRequ
     var pageable = ConfigurationUtils.buildDefaultPageRequest(filters);
 
     var descricao = filters.get("descricao");
+    var codigo = filters.get("codigo");
     // Estado vazio (o ecrã envia "estado=") conta como não indicado; antes dava 400 (QA TR-06).
     var estado = StringUtils.hasText(filters.get("estado"))
         ? Estado.valueOf(filters.get("estado"))
@@ -104,6 +109,10 @@ public class TipoDocumentoService extends ConfigurationProcess<TipoDocumentoRequ
             cb.lower(root.get("nome")),
             "%" + descricao.toLowerCase() + "%"
         ));
+      }
+
+      if (StringUtils.hasText(codigo)) {
+        predicates.add(cb.like(cb.upper(root.get("codigo")), "%" + codigo.trim().toUpperCase() + "%"));
       }
 
       return cb.and(predicates.toArray(new Predicate[0]));

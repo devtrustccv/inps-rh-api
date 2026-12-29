@@ -42,6 +42,21 @@
           "name": "pageSize",
           "isRequired": false,
           "value": "20"
+        },
+        {
+          "type": "string",
+          "name": "titulo",
+          "isRequired": false
+        },
+        {
+          "type": "string",
+          "name": "assinadoPor",
+          "isRequired": false
+        },
+        {
+          "type": "string",
+          "name": "estado",
+          "isRequired": false
         }
       ]
     },

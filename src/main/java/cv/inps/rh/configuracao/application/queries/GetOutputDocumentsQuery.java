@@ -18,5 +18,11 @@ public class GetOutputDocumentsQuery implements Query {
   private String pageNumber;
   @NotBlank(message = "The field <pageSize> is required")
   private String pageSize;
+  @NotBlank(message = "The field <titulo> is required")
+  private String titulo;
+  @NotBlank(message = "The field <assinadoPor> is required")
+  private String assinadoPor;
+  @NotBlank(message = "The field <estado> is required")
+  private String estado;
 
 }
